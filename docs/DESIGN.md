@@ -1336,7 +1336,8 @@ checked in §10's foreclosure audit (LLVM, FFI, multicore all remain reachable).
 >   feeds the hardware watchdog only on a clean return to idle.
 > - **Faults & safe state:** `@__drive_safe` runs each device's safe sequence; the overflow trap, the
 >   `Safe` disposition, and the typestate guard all route through it. `@HardFault_Handler` emits the
->   full Layer-3 region decoder (parity with C) against the shared ownership table.
+>   full Layer-3 decoder (parity with C): the region decode against the shared ownership table plus
+>   the fault-time PC→site decode against the per-call-site site map.
 > - **Numbers & data:** `ring<T,N>` (backing-store globals), `fixed<I,F>` mul/div (64-bit
 >   intermediate, rescale, div0/overflow trap), and runtime `float` on the **FPU** (CPACR enabled at
 >   reset; IEEE bits in `iN` bitcast around `fadd`/`fmul`, built `llc -mcpu=cortex-m4
@@ -1351,8 +1352,8 @@ checked in §10's foreclosure audit (LLVM, FFI, multicore all remain reachable).
 > `BUILD=llvm` switch that re-runs the whole `sim ≡ metal` check through the LLVM backend — so the C
 > and LLVM backends are continuously required to produce identical observable behaviour. Remaining
 > follow-ups (shared with the C path): a priority-preserving resume (PendSV rather than the timer-tick
-> context), float comparisons / int↔float conversion / `f64` on the single-precision M4F, and the
-> finer per-call-site Layer-3 site map.
+> context), and float comparisons / int↔float conversion / `f64` on the single-precision M4F.
+> (The finer per-call-site Layer-3 site map shipped in P7-4 on both backends; see §4.1.)
 
 ### 6.4 Generated linker script, vector table, startup, `.data`/`.bss`
 
@@ -1629,9 +1630,10 @@ short without foreclosing the ceiling.
 
 ## 11. Roadmap
 
-Phases 0–3 are **done**; Phase 4+ stays demand-ordered. The blow-by-blow record of every feature
-cluster (A–F, then P0–P6) — each its own branch + PR behind a hard `cargo test` + Renode gate —
-lives in [`completion-backlog.md`](completion-backlog.md). The summary:
+Phases 0, 1, and 3 are **done** and Phase 2 is largely done; Phase 4+ stays demand-ordered. The
+blow-by-blow record of every feature cluster (A–F, then P0–P7) — each its own branch + PR behind a
+hard `cargo test` + Renode gate — lives in [`completion-backlog.md`](completion-backlog.md). The
+summary:
 
 **Phase 0 — first slice (the reactive core). _Done._** Runs **blink + button on one open board, in
 sim and on metal** (§9.6): minimal grammar + parser; `device`/`board`/`program`/`on`/`every`/`cell`;
@@ -1659,10 +1661,12 @@ The keystone is proven against real silicon (Renode) on a genuinely awkward part
 `w1c`/`pop_on_read` registers), per risk #7 (§12); multiple consumers sharing one bus are
 priority-arbitrated with a bounded wait queue.
 
-**Phase 2 — agent edit surface + facts. _Partially done._** Typed overlays (§3.6, compile-time
-`set`/`remove`) and `when`-typestate (§4.1) are built. Remaining: the DTS→Silica transpiler (§8) to
-harvest board facts, graph-aware debug info v1 from the simulator (§7.2), the agent overlay-edit
-*API* surface, and self-versioning (§7.5).
+**Phase 2 — agent edit surface + facts. _Largely done._** Typed overlays (§3.6, compile-time
+`set`/`remove`), `when`-typestate (§4.1), and the **DTS→Silica importer** (§8, an MVP that
+round-trips a flat Devicetree subset into a `board`/`soc` skeleton via the `dts_import` tool) are
+built. Remaining: the importer's `cpp` ingestion phase and interrupt/pinctrl coverage, graph-aware
+debug info v1 from the simulator (§7.2), the agent overlay-edit *API* surface, and self-versioning
+(§7.5).
 
 **Phase 3 — LLVM backend. _Done._** A second consumer of SIR (§6.3) at **full metal parity** with
 the C backend, validating the C-purity guard and making the "replace Zephyr" path structurally real.

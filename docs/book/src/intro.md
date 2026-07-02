@@ -43,7 +43,7 @@ either the C or the LLVM backend.
   transaction (a real IRQ-driven yields state machine on metal).
 - **Typed numbers:** `as` casts with implicit-narrowing rejected, saturating/wrapping
   operators with overflow-trap-by-default, `fixed<I,F>` fixed-point, runtime `float` on the
-  FPU, `instant`/`duration` with `now()`, and the bounded `ring<T,N>`.
+  FPU, `instant`/`duration` with `now()`, and the bounded `ring<T,N>` / `buffer<N>` / `pool<T,N>`.
 - **Compiler-computed concurrency.** Two reactions sharing one `cell` get a
   priority-ceiling **critical section computed automatically** — no `disable_irq` in
   source; on metal it lowers to real BASEPRI masking. Single-owner cells are *proven*
@@ -59,7 +59,9 @@ either the C or the LLVM backend.
   `host_io.print`→semihosting — a freestanding image with no libc.
 - **Fault decoding:** an address-ownership map turns a faulting address into a
   language-level diagnosis (*"no device claims this address"* / *"within device
-  `gpio0`"*), in the simulator and in both backends' metal `HardFault_Handler`.
+  `gpio0`"*), plus a per-call-site `when`-state map that decodes the faulting PC to the
+  offending handler and typestate — both in the simulator and in both backends' metal
+  `HardFault_Handler`.
 
 See the [roadmap](roadmap.md) for what is done and what is deliberately deferred.
 

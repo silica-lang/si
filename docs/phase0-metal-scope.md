@@ -261,14 +261,16 @@ address"* / *"within device `gpio0` …"*).
   precise bus fault populates BFAR.
 
 The **site map** (PC→handler/op/when-state) half of §5.4 — for *"handler X touched
-device Y outside its valid when state"* — remains a later increment (it needs
-per-site debug info and enforced typestate).
+device Y outside its valid when state"* — has since landed (P7-4, PRs #90/#91): the
+backend emits a per-call-site PC table and the `HardFault_Handler` decodes the
+faulting PC to its handler and `when`-state.
 
 ## Phase 0 status
 
 All §11 deliverables and the three validation-matrix gates are met; the §9.6
 success criteria — identical program in sim and on metal, LED blinks, button
 shares a cell without a manual critical section, and a forced fault shows up as a
-decoded trace record — are demonstrated. Remaining refinements (timer-as-device
-wiring, GPIOTE/NVIC as std devices, the Layer-3 site map, multi-port GPIO) are
-documented inline and are additive, not foreclosed.
+decoded trace record — are demonstrated. Remaining refinements (GPIOTE/NVIC as std
+devices, multi-port GPIO) are documented inline and are additive, not foreclosed.
+(The Layer-3 site map and timer-as-device wiring — `every`→TIMER1, `now()`/deadlines
+→TIMER2 — have since landed; see the completion backlog P7-4 / P1-4 / P6-6.)

@@ -15,7 +15,8 @@ Storage is declared in shapes whose size the compiler can compute:
   handler and an `every` handler.
 - `buffer<N>` / `bytes` — bounded byte storage for DMA and protocol framing.
 
-The `ring<T, N>` is the one that is built today. It is N slots of `T` plus head/tail/count
+The `ring<T, N>`, `buffer<N>`, and `pool<T, N>` are built today (only `arena` is not). Taking
+the ring as the worked example: it is N slots of `T` plus head/tail/count
 indices, with `push`/`pop`/`len`/`is_empty`/`is_full` ops, and the compiler sums it into the
 static RAM budget — no heap. On a full ring, `push` overwrites the oldest element (a defined,
 bounded overflow policy).
@@ -43,9 +44,10 @@ and the oldest samples are dropped — visibly bounded. (Full example: `examples
 the ring is shared across two reactions, its ops are protected by the automatic priority-ceiling
 critical section described under [atomicity](atomicity.md).
 
-> **Status (partly deferred).** `ring<T, N>` is implemented on the simulator and **both** metal
-> backends (for example, `ring<u32,16>` sums to 76 bytes, verified by the RAM-budget gate; see
-> `examples/ring_nrf52840.si`). `pool<T,N>`, `arena`, and `buffer<N>`/`bytes` are not yet built;
+> **Status (partly deferred).** `ring<T, N>`, `buffer<N>`/`bytes`, and `pool<T, N>` are
+> implemented on the simulator and **both** metal backends (for example, `ring<u32,16>` sums to
+> 76 bytes, verified by the RAM-budget gate; see `examples/ring_nrf52840.si`,
+> `examples/buffer_nrf52840.si`, `examples/pool_nrf52840.si`). `arena` is not yet built; a ring's
 > `T` must currently be an integer scalar (see [numbers](../types/numbers.md)); and a
 > fault-on-full/empty variant, as an alternative to overwrite-oldest, is a follow-up.
 
