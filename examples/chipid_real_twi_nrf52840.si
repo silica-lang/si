@@ -1,0 +1,45 @@
+// The honesty keystone (audit 2026-07-04 C3): a Silica-AUTHORED I²C driver —
+// std/nrf_twi.si, whose op bodies are plain register writes + an `await` on
+// the event register — reads the chip-ID register (0xD0) of a REAL sensor
+// model (Renode's Sensors.BMP180, chip ID 0x55) through Renode's REAL
+// NRF52840_I2C controller model.  No MockBusController, no name-convention
+// lowering: what you read in the std file is what executes.
+//
+//   RENODE=… ./harness/real_twim.sh              # C backend
+//   RENODE=… BUILD=llvm ./harness/real_twim.sh   # LLVM backend
+//
+// (Sim note: the host sim has no TWI model — the await times out and the
+// `on fault skip` disposition skips the tick; see std/nrf_twi.si header.)
+
+board dk {
+  soc nrf52840 {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks { sysclk : clock_source = 64MHz }
+  }
+
+  twi0 : nrf_twi at 0x4000_3000 { needs { clock = soc.sysclk } }
+}
+
+program app {
+  use board dk as b
+
+  let bus = b.twi0
+
+  cell id   : u32 = 0
+  cell hits : u32 = 0
+
+  every 200ms on fault skip {
+    let v = bus.read_reg(0x77, 0xD0)?   // BMP180 chip-ID register
+    id = v
+    if v == 0x55 {
+      hits = hits + 1
+    }
+  }
+}
+
+sim app_sim for app {
+  run until 450ms
+}

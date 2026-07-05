@@ -779,9 +779,16 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       shadow → nucleo, safe-state board completed; uart/interface-i2c/bme280/
       overlay-extend retagged si-sketch with captions naming the unimplemented
       constructs + shipped equivalents. In CI via C1.
-- [ ] C3 Real controller bodies (H9, the honest keystone; deps: B1, B6) `[metal]`:
-      author `i2c_controller.read_reg`/`write_reg` in Silica, delete name-convention
-      lowering, validate against Renode's **real nRF52840 TWIM** model.
+- [x] C3 Real controller bodies — PR #133. std/nrf_twi.si: a real nRF52 TWI master
+      with op bodies WRITTEN IN SILICA (register writes + `await RXDREADY` as the
+      suspension; no BusXfer/name-convention/mock — emission-pinned), read_reg/
+      write_reg/read_block, i2c-conformant. NEW harness/real_twim.sh: Renode's
+      REAL NRF52840_I2C + REAL Sensors.BMP180 → chip-ID 0x55 read back, PASS on
+      C + llvm. Sim boundary documented (no host TWI model → awaits time out,
+      skip); wide reg-write trace render fixed en route.
+- [ ] C3b Migrate bus arbitration + fault-match onto in-language bodies; retire the
+      abstract i2c_controller's name-convention lowering + MockBusController once
+      the sim grows a TWI model (or fold into C7's drift sweep).
 - [ ] C4 Real watchdog (H9) `[metal]`: nRF52840 WDT (CRV/RR[0]/TASKS_START) std device
       + backend support; retire `MockWatchdog.cs` from the gate.
 - [ ] C5 Sim parity boundary (M1): document zero-time/non-preemptive limits in
