@@ -880,6 +880,13 @@ keep running), **`safe`** (drive devices to safe state — §5.6), **`escalate`*
 Layer-3 handler). The default if unstated is conservative (`escalate`) so that an unhandled fault is
 never silently dropped.
 
+> **Status (audit 2026-07-04 A8).** "Never silently dropped" is now literally true: `escalate`
+> (and retry exhaustion) reaches the Layer-3 handler on all three consumers — devices drive to
+> their safe states via `__enter_safe_state` (kind 6) and the declared §5.6 `safe_policy`
+> applies.  It previously traced-and-continued in the sim and bare-`return`ed on metal —
+> behaviorally `skip`, without even a trace.  A program that wants to keep running through
+> faults says so explicitly (`on fault skip` / `retry`).  `examples/escalate.si`.
+
 **Layer 3 — hardware faults (HardFault / bus fault / mem fault, and `when`-precondition
 violations).** A **language-level fault decoder** maps a hardware trap back to language-level truth
 — "handler *X* touched device *Y* outside its valid `when` state," or "MMIO to an address no device

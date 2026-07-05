@@ -183,3 +183,53 @@ program app {
     let errs = resolve_str(src).expect_err("duplicate must error");
     assert!(errs.iter().any(|d| d.msg.contains("duplicate `safe_policy`")), "{errs:?}");
 }
+
+#[test]
+fn default_escalate_reaches_layer3_and_drives_safe() {
+    // Audit A8 (§4.4): the DEFAULT disposition is escalate, documented as
+    // "never silently dropped" — it used to trace and continue (behaviorally
+    // `skip`).  An unhandled fault now reaches Layer 3: devices drive safe and
+    // the run stops, so a permanently-NAKing sensor can't feed stale data
+    // forever.
+    let src = r#"
+device motor {
+  regs { CTRL : reg32 at 0x00 access rw { enable: bit[0] } }
+  states { running, off }
+  safe_state = off
+  ops {
+    op run()  -> () { CTRL.enable = 1 }
+    op safe() -> () { CTRL.enable = 0 }
+  }
+}
+board rig {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+  i2c0   : i2c_controller at 0x4000_3000 { needs { clock = soc.sysclk } }
+  env    : bme280 { needs { bus = i2c0 } }
+  motor0 : motor at 0x5001_0000
+}
+program ctrl {
+  use board rig as r
+  let sensor = r.env
+  let m      = r.motor0
+  cell n : u32 = 0
+  on sys.start { m.run() }
+  every 100ms {
+    let t = sensor.read_temp()?
+    n = n + 1
+  }
+}
+sim ctrl_sim for ctrl {
+  inject bus_fault nak times 1
+  run until 500ms
+}
+"#;
+    let sir = resolve_str(src).expect("resolve");
+    let joined = sim::run(&sir).render(&sir);
+    // The unhandled NAK escalates to Layer 3 …
+    assert!(joined.contains("escalate (nak) → Layer 3"), "escalate must reach Layer 3:\n{joined}");
+    // … which drives the motor to its safe state …
+    assert!(joined.contains("SAFE-STATE: motor0 -> off"), "Layer 3 must drive safe:\n{joined}");
+    // … and the system does NOT keep running on stale data (first read faults
+    // at 100ms → n never increments).
+    assert!(!joined.contains("cell n = 1"), "the run must stop at the escalated fault:\n{joined}");
+}

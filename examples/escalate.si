@@ -1,0 +1,46 @@
+// The default fault disposition — escalate → Layer 3 (§4.4, audit 2026-07-04 A8).
+//
+// The reaction declares NO `on fault` disposition, so the default (escalate)
+// applies.  Before A8 an escalated fault was silently dropped (behaviorally
+// `skip`): a permanently-NAKing sensor faulted every read forever while the
+// program ran on stale data with zero signal.  Now the unhandled fault reaches
+// the Layer-3 handler: every device drives to its declared safe state (the
+// motor de-energizes) and the declared §5.6 `safe_policy` applies.
+//
+//   silicac --sim examples/escalate.si
+
+device motor {
+  regs { CTRL : reg32 at 0x00 access rw { enable: bit[0] } }
+  states { running, off }
+  safe_state = off
+  ops {
+    op run()  -> () { CTRL.enable = 1 }
+    op safe() -> () { CTRL.enable = 0 }
+  }
+}
+
+board rig {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+  i2c0   : i2c_controller at 0x4000_3000 { needs { clock = soc.sysclk } }
+  env    : bme280 { needs { bus = i2c0 } }
+  motor0 : motor at 0x5001_0000
+}
+
+program ctrl {
+  use board rig as r
+  let sensor = r.env
+  let m      = r.motor0
+  cell samples : u32 = 0
+
+  on sys.start { m.run() }               // energize — Layer 3 must undo this
+
+  every 100ms {                          // no disposition → default escalate
+    let t = sensor.read_temp()?
+    samples = samples + 1
+  }
+}
+
+sim ctrl_sim for ctrl {
+  inject bus_fault nak times 1           // the first read NAKs, unhandled
+  run until 500ms                        // → escalate → SAFE-STATE motor0->off, halt
+}

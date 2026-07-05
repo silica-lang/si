@@ -571,7 +571,7 @@ fn propagated_bus_fault_lowers_to_the_reaction_disposition() {
     assert!(out.contains("if (__rf_0.__faulted) {"), "fault guard on the frame flag:\n{out}");
     // Retry re-runs from segment 0 without resetting the retry counter.
     assert!(out.contains("if (__rf_0.__retry < 3U) { __rf_0.__retry++; __rf_0.__faulted = 0U; goto __seg_0_0; }"), "bounded retry re-kicks:\n{out}");
-    assert!(out.contains("__rf_0.__state = 0U; return; /* retries exhausted → escalate */"), "escalate after exhaustion:\n{out}");
+    assert!(out.contains("__enter_safe_state(6U, 0U, 0U, 0U); /* retries exhausted → Layer 3 (audit A8) */"), "Layer 3 after exhaustion:\n{out}");
 }
 
 #[test]
@@ -993,4 +993,29 @@ fn now_read_is_a_seqlock_with_wrap_inference() {
     assert!(src.contains("do { /* seqlock (audit A7) */"), "seqlock retry loop:\n{src}");
     assert!(src.contains("} while (__hi != __now_high);"), "high-word recheck:\n{src}");
     assert!(src.contains("if (__lo < __last) { __hi++; }"), "pending-wrap inference:\n{src}");
+}
+
+#[test]
+fn escalate_disposition_enters_safe_state_kind6() {
+    // Audit A8: escalate on metal was a bare `return` (≡ skip, no trace).  It
+    // must funnel through __enter_safe_state with kind 6.
+    let sir = compile(
+        r#"
+        board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+        program p {
+          use board b as dev
+          cell n : u32 = 0
+          every 100ms {
+            poll n == 999999 within 10us else fault timeout
+            n = n + 1
+          }
+        }
+        "#,
+    );
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
+    assert!(
+        src.contains("__enter_safe_state(6U, 0U, 0U, 0U); /* escalate → Layer 3 (§4.4, audit A8) */"),
+        "escalate must reach Layer 3:\n{src}"
+    );
+    assert!(!src.contains("return; /* escalate → Layer-3 */"), "old bare-return escalate gone:\n{src}");
 }

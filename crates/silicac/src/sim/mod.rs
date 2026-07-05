@@ -840,12 +840,17 @@ impl<'m> Sim<'m> {
                 self.drive_safe();
             }
             _ => {
-                // Escalate / retry-exhausted → Layer-3.
+                // Escalate / retry-exhausted → Layer 3 (audit A8): the default
+                // disposition is documented as "never silently dropped" — it
+                // now actually reaches the Layer-3 handler, which drives every
+                // device safe and applies the §5.6 policy.  It used to trace
+                // and continue (behaviorally `skip`).
                 self.trace.push(TraceRecord {
                     at_ns: self.now,
-                    kind: TraceKind::Dispose { reaction: act.reaction, action: format!("escalate ({})", code) },
+                    kind: TraceKind::Dispose { reaction: act.reaction, action: format!("escalate ({}) → Layer 3", code) },
                 });
                 self.in_flight[act.reaction] = false;
+                self.drive_safe();
             }
         }
     }
