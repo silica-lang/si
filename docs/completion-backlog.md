@@ -855,8 +855,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       — **Cluster P8-D complete (6/6).**
 
 ### Cluster P8-E — growth (demand-ordered, last)
-- [ ] E1 Modules/imports: `use std.i2c`-style, file-level namespaces; std no longer
-      silently global.
+- [x] E1 Explicit std imports — PR #144. `use std.<name>` loads only that file +
+      STRUCTURALLY-derived deps (implements/needs pull the defining file; no
+      peripheral names in the core — the §2 guard test enforced it); selective
+      hiding real; legacy implicit-global kept as compat (zero breakage);
+      chip-ID example migrated, real_twim re-PASS. User-module namespaces =
+      future work. +5 tests.
 - [ ] E2 Per-reaction `priority <n>` mapped to the 3 NVIC bits; split `every` across
       TIMER compare channels by priority; groundwork response-time report from measured
       per-segment WCET.

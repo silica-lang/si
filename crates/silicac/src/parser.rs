@@ -185,6 +185,21 @@ impl Parser {
 
     fn parse_item(&mut self) -> Result<Item, ParseError> {
         match self.peek() {
+            Some(Token::KwUse) => {
+                // `use std.<file>` (§2, audit E1) — explicit std import.
+                self.advance();
+                let root = self.eat_ident()?;
+                if root.name != "std" {
+                    return Err(ParseError::new(
+                        root.span,
+                        "top-level `use` imports the standard library: `use std.<name>` (audit E1)",
+                    ));
+                }
+                self.eat(&Token::Dot)?;
+                let name = self.eat_ident()?;
+                self.eat_optional_semi();
+                Ok(Item::UseStd(name))
+            }
             Some(Token::KwConst) => {
                 // `const NAME [: type] = <const-expr>` (§4.7, audit B3).
                 let start = self.current_span().start;
