@@ -840,10 +840,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       order kept; 2000x200 module 0.41s→0.18s, quadratic term gone); D3 residual
       (arith_* state) documented as retained hygiene; interning measured
       unnecessary at current scales.
-- [ ] D5 Resolver paper-cuts batch (M9): needs-wiring errors at the instance span +
-      `NeedVal::Const` wiring; named-arg handling; non-const container N = error (not
-      cap 0); `?` on non-op = error; non-const `where` value = error; UTF-8 string
-      literals; reject comparison chaining; span-fidelity fixes.
+- [x] D5 Resolver paper-cuts — PR #142. Comparison chaining = parse error; UTF-8
+      strings decode (were mojibake); ? on non-op errors (both paths); container
+      caps must const-fold ≥1 AND B3 consts work as capacities (re-fold with the
+      const env — pure resolver gave 0); typo'd needs wiring errors at the
+      instance; NeedVal::Const wiring (addr = 0x76, new ast::NeedWire); named
+      args rejected not dropped; non-const where-env values error. +6 tests.
 - [ ] D6 Idiom/container ergonomics (M8): `pool.alloc() -> handle or fault{exhausted}`;
       checked `ring.push`/`buffer` variants; drop the dead pool initializer; decide the
       `1v5` literal (type it or drop `NvM`); rewrite `examples/typestate.si` around
