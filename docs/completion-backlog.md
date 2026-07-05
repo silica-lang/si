@@ -595,3 +595,147 @@ Cluster P7 — post-P6 audit remediation (tracking issue #86):
 
 Post-P7 follow-ups:
 - Fix measured worst-case-stack ISR coverage: TIMER1/TIMER2 + `__hardfault_decode`, retire stale SysTick (issue #83; closes audit #35 Finding 1) — PR #102 — 2026-07-01
+
+---
+
+## P8 — audit remediation (2026-07-04)
+
+Driven by the four-way deep audit in **`docs/audit-2026-07-04.md`** (finding IDs in
+parens refer to it — full evidence + fix sketches there). Plan:
+`~/.claude/plans/linked-munching-papert.md`. Same hard gate as above; `[metal]` items
+need a Renode run (both backends where the gate supports `BUILD=llvm`). Spec-drift
+items use per-finding judgment: implement toward DESIGN.md where the mechanism exists,
+else downgrade the doc to an honest "(design sketch)" — each PR states the direction.
+
+Baseline re-verified at P8 iteration 0: `metal_vs_sim.sh` PASS (`1 0 1 0 1 0 1` both
+sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 0 above.
+
+### Cluster P8-A — soundness of existing claims
+- [ ] A1 Typestate branch meet (C1): snapshot `device_states` per match arm, join by
+      intersection incl. fall-through (`resolver/mod.rs:2385,1826`); diagnose
+      reaction-level `become` (silent no-op, `mod.rs:1682`); conditional `become` in op
+      bodies joins the same way (`lower.rs:238`). Tests: conditional-init repro.
+- [ ] A2 TIMER overrun catch-up (C2) `[metal]`: after `CC += period`, CAPTURE and
+      advance CC by whole periods until it leads; skipped-tick counter
+      (`c.rs:1966-1980`, `llvm.rs:905,1538`). New harness: forced-overrun recovery.
+- [ ] A3 Bus claim critical section (H1) `[metal]`: wrap claim→kick→owner-assign in a
+      BASEPRI ceiling; unify tie-break with sim (`c.rs:604-628,794` vs
+      `sim/mod.rs:775-791`).
+- [ ] A4 Typed locals/frame temps (H2) `[metal]`: thread SirType width into C locals
+      (`c.rs:438-441,519`) and LLVM frame globals (`llvm.rs:1059`); fixes `now()`
+      truncation on metal.
+- [ ] A5 LLVM bus IRQ IPR (H3): mirror C's write (`c.rs:2237-2252`); canary: every
+      enabled IRQ line has an IPR store (`tests/llvm_canary.rs`).
+- [ ] A6 Layer-3 safe-state (C3) `[metal]`: `__drive_safe()` from `__hardfault_decode`
+      (`c.rs:1763`); `.noinit` fault latch consulted at boot; §5.6 post-safe policy
+      (`hold` feeds/disables watchdog; `panic-and-reset` latches + resets).
+- [ ] A7 `now()` wrap seqlock (H6) `[metal]`: hi/lo/hi retry read + pending-wrap
+      inference (`c.rs:379-385`, `llvm.rs:2752`).
+- [ ] A8 `escalate` reaches Layer 3 (H5): latched fault record + drive-safe path instead
+      of silent continue (`sim/mod.rs:831-838`, `c.rs:704-706`); docs updated.
+- [ ] A9 Front-end robustness (H10): checked mul/pow in duration/freq/fixed literal
+      lexing (`lexer.rs:130,317,339`); parser depth limit (~256); EOF/zero-width span
+      fixes; cargo-fuzz target over lex→parse→resolve.
+- [ ] A10 Range-check hardware-facing literals (H10): `bit[264]`, `pin(261)`, irq,
+      retry max, alt_fn — spanned errors instead of silent `as u8` (`parser.rs:727`,
+      `mod.rs:843`).
+- [ ] A11 Signed correctness (H10/M6): prefix `-` folded into literals; signed
+      lower-bound range checks (`typeck.rs:296`); signed comparisons threaded to sim
+      (`sim/mod.rs:1158`) + LLVM predicates (`llvm.rs:2927`) or resolver-rejected; sim
+      cast sign-extension.
+- [ ] A12 Duplicate-definition diagnostics (H12): cells/lets/devices/boards/interfaces/
+      ops (`mod.rs:135,305`); key vars by unique id (kills the u8/u32 trap-width repro).
+- [ ] A13 Shared-register RMW protection (H4) `[metal]`: device register file as
+      implicit cell in ceiling analysis, and/or OUTSET/OUTCLR lowering for nRF GPIO;
+      typestate cell (`__dev*_state`) joins the graph.
+- [ ] A14 NVIC/priority hardening (H7 landmines) `[metal]`: GPIOTE IPR = max not
+      last-write (`c.rs:2219-2229`, `llvm.rs:800`); error at >7 priority levels
+      (`c.rs:111`); `BASEPRI_MAX` for criticals.
+- [ ] A15 Backend hygiene (M10): LLVM volatile scheduler state (`llvm.rs:414,483,1054`);
+      frame-temp name-leak fix (`llvm.rs:514,1868`); identifier mangling/reserved-name
+      check both backends; host-C reaction locals declared.
+- [ ] A16 `retry` semantics (M4) `[metal]`: specify whole-handler re-run; clear frame on
+      metal retry (`c.rs:686` vs `sim/mod.rs:812`); warn on pre-fault effects.
+- [ ] A17 Enforceability diagnostics (M3): error/warn when `within` or a non-coalesce
+      overflow policy can't be enforced on the target (non-yielding, no watchdog —
+      `c.rs:160-174,653-669`); in-flight flag for non-yielding entries; fix
+      `examples/deadline.si`.
+- [ ] A18 Time-based poll/await budgets (M10) `[metal]`: TIMER2 CAPTURE deltas instead
+      of spin counts (`c.rs:989-998`); document the sim's single-check poll boundary.
+- [ ] A19 Metal hardening batch (M10) `[metal]`: 64-bit await-condition tear guard;
+      linker `ALIGN(4)`; watchdog sub-ms `RLR=0` validation (`c.rs:2266`); default
+      handlers for vectors 4–10; resolve I²C SR fault bits from declared fields instead
+      of the hard-coded 0x1/0xE map (`c.rs:2335`).
+
+### Cluster P8-B — the expressiveness floor (each preserves WCET/stack analyzability)
+- [ ] B1 `if`/`else` statement — lowers onto existing `SirStmt::If`; totality not
+      required (unlike `match`).
+- [ ] B2 Bounded `for i in 0..N` with comptime-required bound (unroll or bounded SIR
+      loop; stack analysis unaffected either way).
+- [ ] B3 `const` items + comptime folding through them; replace `std/bme280.si` magic
+      numbers with named constants.
+- [ ] B4 Pure `fn` (non-yielding, non-register-touching first); SIR-level functions or
+      cached inlining (relieves M7's multiplicative inlining).
+- [ ] B5 Fixed-size arrays + non-scalar container element types.
+- [ ] B6 `transfer(addr, tx: buffer, rx: buffer)` block-bus primitive (SIL-003) on the
+      i2c/spi interfaces + backends; per-register ops become sugar over it.
+
+### Cluster P8-C — honesty reconciliation
+- [ ] C1 CI: GitHub Actions running `cargo test` + hermetic codegen tests on push;
+      Renode smoke gate per backend (nightly/on-demand if heavy).
+- [ ] C2 Spec-snippet gating: extract fenced `si` blocks from DESIGN.md + book and
+      compile them in a test; reconcile fault-arm syntax (`fault f if … ->` vs
+      implemented `fault nak => {}`); mark deliberate sketches `(design sketch)`.
+- [ ] C3 Real controller bodies (H9, the honest keystone; deps: B1, B6) `[metal]`:
+      author `i2c_controller.read_reg`/`write_reg` in Silica, delete name-convention
+      lowering, validate against Renode's **real nRF52840 TWIM** model.
+- [ ] C4 Real watchdog (H9) `[metal]`: nRF52840 WDT (CRV/RR[0]/TASKS_START) std device
+      + backend support; retire `MockWatchdog.cs` from the gate.
+- [ ] C5 Sim parity boundary (M1): document zero-time/non-preemptive limits in
+      §7.1/book; seeded interleaving-exploration sim mode permuting at
+      cell-access/critical boundaries (regression net for A3/A13).
+- [ ] C6 Shared "metal plan" (M2): extract vector table, {IRQ→IPR, ISER}, segment
+      boundaries, claim conditions as data both printers consume.
+- [ ] C7 Drift-register sweep: walk audit Part 7 line by line; everything not already
+      fixed gets a doc fix or an implementation, each noted.
+
+### Cluster P8-D — agent-grade front end
+- [ ] D1 Structured diagnostics: `Diag { code (SIL-xxx), severity, span, labels, help }`,
+      caret/source-excerpt rendering, `--error-format=json`, line:col for lex errors
+      (`diag.rs`, `main.rs:126`).
+- [ ] D2 Parser recovery: accumulate diagnostics, sync to `;`/`}`/item keywords (seed:
+      dead `skip_balanced_braces`, `parser.rs:922`); multi-error integration tests.
+- [ ] D3 Typed-AST pass (M6): annotate every expr once; unify `value_type`/
+      `expr_sirtype`; kill the `Flexible` escape valve, lhs-only BinOp typing, and
+      mutable `arith_*` resolver state.
+- [ ] D4 Perf/scale (M7): name interning; chained scopes (fixes the `atomic{}`
+      let-leak, `mod.rs:1640`); one-walk per-reaction cell sets; parser clone reduction.
+- [ ] D5 Resolver paper-cuts batch (M9): needs-wiring errors at the instance span +
+      `NeedVal::Const` wiring; named-arg handling; non-const container N = error (not
+      cap 0); `?` on non-op = error; non-const `where` value = error; UTF-8 string
+      literals; reject comparison chaining; span-fidelity fixes.
+- [ ] D6 Idiom/container ergonomics (M8): `pool.alloc() -> handle or fault{exhausted}`;
+      checked `ring.push`/`buffer` variants; drop the dead pool initializer; decide the
+      `1v5` literal (type it or drop `NvM`); rewrite `examples/typestate.si` around
+      `sys.start` + `persistent_states`.
+
+### Cluster P8-E — growth (demand-ordered, last)
+- [ ] E1 Modules/imports: `use std.i2c`-style, file-level namespaces; std no longer
+      silently global.
+- [ ] E2 Per-reaction `priority <n>` mapped to the 3 NVIC bits; split `every` across
+      TIMER compare channels by priority; groundwork response-time report from measured
+      per-segment WCET.
+- [ ] E3 `sim` block assertions (`expect <cond> at <t>`) — moves gate logic from shell
+      scripts into the language.
+- [ ] E4 On-metal structured trace ring (promised §11 Phase 0; only the fault record
+      exists today).
+- [ ] E5 SVD → `regs` importer (companion to `dts_import`).
+- [ ] E6 Tickless-idle/low-power groundwork: drop the permanent 1 ms tick when nothing
+      is armed; document sleep-state roadmap.
+- [ ] E7 DMA/buffer-ownership design note (D03): confront EasyDMA-style pointer
+      registers on paper; implementation deferred to P9 unless C3 forces it.
+- [ ] FINAL Re-audit sweep: verify every finding in `docs/audit-2026-07-04.md` is fixed
+      (cite test/PR) or dispositioned; add a resolution column to the audit doc.
+
+### P8 completed log
+_(append `item — PR #NN — date` here as items land)_
