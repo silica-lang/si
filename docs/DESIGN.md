@@ -958,6 +958,13 @@ remove (§1, D12); it surfaces as the bound on `instant` accuracy, not as a guar
 > saved baseline before leaving the reaction — it previously leaked the raised mask, silencing
 > the TIMER IRQs permanently. The host simulator cannot exhibit overrun (zero-time handlers) —
 > a documented §7.1 fidelity boundary.
+>
+> **Typed locals (audit 2026-07-04 A4).** Reaction locals and cross-yield frame members are now
+> sized from the resolver's recorded SIR types (`SirReaction::locals`) on both metal backends —
+> a 64-bit local (`instant`/`duration`/`u64`, e.g. `let t0 = now()` captured before an `await`)
+> used to be declared `uint32_t`/`i32` and silently truncated, so `now() - t0` misfired once
+> uptime passed 2^32 ns (~4.3 s).  Gate: `harness/instant_frame.sh` (C and `BUILD=llvm`) runs
+> 6 s of virtual time — through the wrap — and asserts the measurement keeps landing.
 
 ### 4.6 Typed literals
 
