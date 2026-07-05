@@ -1340,6 +1340,14 @@ system watchdog; windowed/multi-stage watchdogs are deferred-not-foreclosed (§1
 > `on overflow` policy on a non-suspending reaction — previously these compiled and were
 > silently ignored on metal while the sim enforced them exactly.  Budgets are measured from
 > dispatch (trigger entry), not event arrival.
+> **Bounded-wait budgets are wall time (audit 2026-07-04 A18):** a `poll`/`await … within <d>`
+> budget on metal is a TIMER2 1 µs CAPTURE delta — it was an iteration/wakeup count, so a
+> "10 ms" poll actually spun ~10M iterations (seconds at 64 MHz) and a busy interrupt load
+> burned await budgets early; a >2^32 ns budget also truncated.  Any bounded wait now keeps the
+> tick timer running.  Fidelity boundary (§7.1): the zero-time sim checks a non-yielding poll's
+> condition exactly once — hardware status bits that change mid-spin can satisfy a poll on metal
+> that faults in sim.  Gate: `harness/poll_time.sh` (C and `BUILD=llvm`) — a 30 ms budget costs
+> ~30 ms (heartbeat retention 121/150), not seconds.
 >
 > **Status (Layer-3 drive + policy + latch — audit 2026-07-04 A6).** The three §5.6 promises this
 > section makes are now implemented on both backends. (1) **Layer 3 drives safe:** the HardFault

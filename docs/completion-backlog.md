@@ -717,8 +717,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       declares its watchdog (F9). In-flight flag proved moot: non-yielding reactions
       run in zero scheduler-visible time on both consumers — the residual boundary is
       §7.1's zero-time doc (C5). Renode deadline_reset + overflow_trap re-PASS.
-- [ ] A18 Time-based poll/await budgets (M10) `[metal]`: TIMER2 CAPTURE deltas instead
-      of spin counts (`c.rs:989-998`); document the sim's single-check poll boundary.
+- [x] A18 Time-based poll/await budgets (M10) `[metal]` — PR #123. Poll + nested-await
+      budgets = TIMER2 µs CAPTURE[3] deltas on both backends (was iterations/wfi
+      wakeups; >2^32 ns truncated); needs_tick includes bounded waits; sim single-check
+      boundary documented. NEW harness/poll_time.sh: 30 ms budget costs ~30 ms —
+      heartbeat 121/150 on C AND llvm (old semantics stalled at ~10). poll_await +
+      bus_parity + instant_frame re-PASS.
 - [ ] A19 Metal hardening batch (M10) `[metal]`: 64-bit await-condition tear guard;
       linker `ALIGN(4)`; watchdog sub-ms `RLR=0` validation (`c.rs:2266`); default
       handlers for vectors 4–10; resolve I²C SR fault bits from declared fields instead

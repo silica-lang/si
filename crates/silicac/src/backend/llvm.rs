@@ -374,8 +374,14 @@ impl LlvmBackend {
         } else {
             Vec::new()
         };
-        let needs_tick =
-            metal && (uses_now || module.watchdog_device.is_some() || !await_ids.is_empty());
+        let needs_tick = metal
+            && (uses_now
+                || module.watchdog_device.is_some()
+                || !await_ids.is_empty()
+                // Audit A18: bounded-wait budgets read TIMER2 CAPTURE deltas.
+                || module.reactions.iter().any(|r| {
+                    crate::backend::c::body_has_poll(&r.body) || crate::backend::c::body_has_await(&r.body)
+                }));
         // `now()` reads the live 1 µs TIMER2 counter via CAPTURE (P6-6), extended to
         // 64 bits by `@__now_high` (counter wraps) the tick maintains; `@__tick_last`
         // is the previous tick sample.  Replaces the SysTick `@__uptime_ns` (1 ms).
@@ -2292,10 +2298,25 @@ impl LlvmBackend {
             self.inst("; poll/await serviced by the host simulator");
             return;
         }
+        // Audit A18: the budget is TIME (TIMER2 1 µs CAPTURE[3] deltas), not
+        // an iteration/wakeup count.  Unsigned subtraction rides the 32-bit
+        // counter wrap; the timer runs whenever a bounded wait exists
+        // (needs_tick above).
+        let bound_us = (bound / 1_000).clamp(1, u32::MAX as u64);
+        let tb = crate::backend::c::TICK_TIMER_BASE;
+        let cap3 = tb + 0x040 + 12; // TASKS_CAPTURE[3]
+        let cc3 = tb + 0x540 + 12; // CC[3]
         let tag = self.fresh_label("wait");
-        let spins = format!("%{}.n", tag);
-        self.allocas.push_str(&format!("  {} = alloca i32\n", spins));
-        self.inst(&format!("store i32 0, ptr {}", spins));
+        let t0v = format!("%{}.t0", tag);
+        self.allocas.push_str(&format!("  {} = alloca i32\n", t0v));
+        let capp = self.fresh();
+        self.inst(&format!("{} = inttoptr i64 {} to ptr", capp, cap3));
+        let ccp = self.fresh();
+        self.inst(&format!("{} = inttoptr i64 {} to ptr", ccp, cc3));
+        self.inst(&format!("store volatile i32 1, ptr {} ; TASKS_CAPTURE[3]", capp));
+        let t0 = self.fresh();
+        self.inst(&format!("{} = load volatile i32, ptr {} ; start (us)", t0, ccp));
+        self.inst(&format!("store i32 {}, ptr {}", t0, t0v));
         let cond_l = format!("{}.cond", tag);
         let spin_l = format!("{}.spin", tag);
         let again_l = format!("{}.again", tag);
@@ -2304,16 +2325,18 @@ impl LlvmBackend {
         self.inst(&format!("br label %{}", cond_l));
         self.label(&cond_l);
         let c = self.emit_expr(cond, 1);
-        // cond true → proceed; false → spin (bump the counter, check the bound).
+        // cond true → proceed; false → sample the clock, check the budget.
         self.inst(&format!("br i1 {}, label %{}, label %{}", c, done_l, spin_l));
         self.label(&spin_l);
-        let s = self.fresh();
-        self.inst(&format!("{} = load i32, ptr {}", s, spins));
-        let s1 = self.fresh();
-        self.inst(&format!("{} = add i32 {}, 1", s1, s));
-        self.inst(&format!("store i32 {}, ptr {}", s1, spins));
+        self.inst(&format!("store volatile i32 1, ptr {}", capp));
+        let nowv = self.fresh();
+        self.inst(&format!("{} = load volatile i32, ptr {}", nowv, ccp));
+        let t0r = self.fresh();
+        self.inst(&format!("{} = load i32, ptr {}", t0r, t0v));
+        let el = self.fresh();
+        self.inst(&format!("{} = sub i32 {}, {}", el, nowv, t0r));
         let over = self.fresh();
-        self.inst(&format!("{} = icmp ugt i32 {}, {}", over, s1, bound));
+        self.inst(&format!("{} = icmp ugt i32 {}, {}", over, el, bound_us));
         self.inst(&format!("br i1 {}, label %{}, label %{}", over, fault_l, again_l));
         self.label(&again_l);
         if is_await {
