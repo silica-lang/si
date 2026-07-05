@@ -59,11 +59,8 @@ const NVIC_IPR0: u64 = 0xE000_E400;
 /// mirroring `CBackend::basepri_byte`: 3 NVIC priority bits (top of the byte),
 /// level starting at 1 so a ceiling is never 0.
 fn basepri_byte(prio: u8, max_priority: u8) -> u8 {
-    // Audit A14: clamp — the shift overflowed u8 beyond 7 distinct levels
-    // (the resolver caps priorities at 5, i.e. 6 levels; 0xE0 stays the
-    // TIMER2 tick's).  Mirrors the C twin.
-    let level = (max_priority.saturating_sub(prio) + 1).min(7);
-    level << 5
+    // One shared mapping for both printers (audit C6).
+    crate::backend::basepri_byte(prio, max_priority)
 }
 
 /// True if an expression contains an overflow-trapping arithmetic op (§4.3) —
@@ -391,14 +388,10 @@ impl LlvmBackend {
         } else {
             Vec::new()
         };
-        let needs_tick = metal
-            && (uses_now
-                || module.watchdog_device.is_some()
-                || !await_ids.is_empty()
-                // Audit A18: bounded-wait budgets read TIMER2 CAPTURE deltas.
-                || module.reactions.iter().any(|r| {
-                    crate::backend::c::body_has_poll(&r.body) || crate::backend::c::body_has_await(&r.body)
-                }));
+        // One shared condition for both printers (audit C6) — this fixes a
+        // live divergence: the LLVM condition was missing the `within`-
+        // deadline term, so a deadline-only program got no tick.
+        let needs_tick = metal && crate::backend::module_needs_tick(module);
         // `now()` reads the live 1 µs TIMER2 counter via CAPTURE (P6-6), extended to
         // 64 bits by `@__now_high` (counter wraps) the tick maintains; `@__tick_last`
         // is the previous tick sample.  Replaces the SysTick `@__uptime_ns` (1 ms).
@@ -893,7 +886,6 @@ impl LlvmBackend {
 
         // Program TIMER1 for `every` (§4.5 P1-4) + enable its NVIC line.
         if let Some(plan) = plan {
-            let max_p = module.reactions.iter().map(|r| r.priority).max().unwrap_or(0);
             self.m_store32(crate::backend::c::TIMER_BASE + 0x504, "0", "TIMER1 MODE = Timer");
             self.m_store32(crate::backend::c::TIMER_BASE + 0x508, "3", "BITMODE = 32-bit");
             self.m_store32(crate::backend::c::TIMER_BASE + 0x510, &crate::backend::c::TIMER_PRESCALER.to_string(), "PRESCALER → 1MHz");
@@ -904,7 +896,11 @@ impl LlvmBackend {
                 intenset |= 1u64 << (16 + idx);
             }
             self.m_store32(crate::backend::c::TIMER_BASE + 0x304, &intenset.to_string(), "INTENSET COMPARE[..]");
-            let prio = crate::backend::c::timer_priority(module).map(|p| basepri_byte(p, max_p)).unwrap_or(0);
+            let prio = crate::backend::irq_plan(module)
+                .iter()
+                .find(|p| p.irqn == crate::backend::TIMER1_IRQN)
+                .map(|p| p.ipr)
+                .unwrap_or(0);
             self.m_store8(NVIC_IPR0 + crate::backend::c::TIMER_IRQN as u64, prio, "NVIC IPR TIMER1");
             self.m_store32(NVIC_ISER0, &(1u64 << crate::backend::c::TIMER_IRQN).to_string(), "NVIC ISER enable TIMER1");
             self.m_store32(crate::backend::c::TIMER_BASE, "1", "TASKS_START");
@@ -923,7 +919,11 @@ impl LlvmBackend {
             }
             // Audit A14: ONE IPR write at the most urgent contender (lowest
             // byte) — the in-loop write was last-write-wins on the shared line.
-            if let Some(ipr) = events.iter().map(|(_, _, _, p, _)| *p).min() {
+            if let Some(ipr) = crate::backend::irq_plan(module)
+                .iter()
+                .find(|p| p.irqn == crate::backend::GPIOTE_IRQN)
+                .map(|p| p.ipr)
+            {
                 self.m_store8(NVIC_IPR0 + GPIOTE_IRQN as u64, ipr, "NVIC IPR GPIOTE: most urgent contender (audit A14)");
             }
             self.m_store32(NVIC_ISER0, &(1u64 << GPIOTE_IRQN).to_string(), "NVIC ISER enable GPIOTE");
@@ -936,14 +936,12 @@ impl LlvmBackend {
         // a bus completion could resume a yielding segment *inside* another
         // reaction's critical section.  Mirrors the C backend; the IRQ itself is
         // enabled per-transaction by the kick, not here.
-        let bus_yield_prio = module.reactions.iter().filter(|r| r.yields).map(|r| r.priority).max();
-        if let Some(prio) = bus_yield_prio {
-            let max_p = module.reactions.iter().map(|r| r.priority).max().unwrap_or(0);
-            self.m_store8(
-                NVIC_IPR0 + BUS_IRQN as u64,
-                basepri_byte(prio, max_p),
-                "NVIC IPR bus completion (audit A5)",
-            );
+        if let Some(pb) = crate::backend::irq_plan(module)
+            .iter()
+            .find(|p| p.irqn == crate::backend::BUS_IRQN)
+            .map(|p| p.ipr)
+        {
+            self.m_store8(NVIC_IPR0 + BUS_IRQN as u64, pb, "NVIC IPR bus completion (audit A5)");
         }
 
         // Configure + start the system watchdog over its declared registers
@@ -1212,16 +1210,7 @@ impl LlvmBackend {
 
         // Segment the body at each top-level suspend point — a BusXfer (resumed by
         // the bus IRQ) or an `await` (resumed by the TIMER2 tick, P6-5).
-        let mut segs: Vec<(Vec<&SirStmt>, Option<&SirStmt>)> = Vec::new();
-        let mut cur: Vec<&SirStmt> = Vec::new();
-        for stmt in &reaction.body {
-            if matches!(stmt, SirStmt::BusXfer { .. } | SirStmt::Await { .. }) {
-                segs.push((std::mem::take(&mut cur), Some(stmt)));
-            } else {
-                cur.push(stmt);
-            }
-        }
-        segs.push((cur, None));
+        let segs = crate::backend::split_segments(&reaction.body);
 
         let has_await = crate::backend::c::body_has_await(&reaction.body);
 

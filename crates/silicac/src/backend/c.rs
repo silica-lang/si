@@ -118,12 +118,8 @@ impl CBackend {
     /// BASEPRI/NVIC byte (lower number = more urgent), starting at level 1 so a
     /// ceiling is never 0 (BASEPRI 0 disables masking).  §5.5.
     fn basepri_byte(&self, our_priority: u8) -> u8 {
-        // Audit A14: the shift overflowed u8 beyond 7 distinct levels (debug
-        // panic / release wrap silently aliasing ceilings).  The resolver caps
-        // priorities at 5 (6 levels; 0xE0 stays the TIMER2 tick's), so clamp
-        // is belt-and-braces for hand-built SIR.
-        let level = (self.max_priority.saturating_sub(our_priority) + 1).min(7);
-        level << Self::PRIO_SHIFT
+        // One shared mapping for both printers (audit C6).
+        crate::backend::basepri_byte(our_priority, self.max_priority)
     }
 
     /// Emit a complete C translation unit from a `SirModule` and return it as
@@ -551,16 +547,7 @@ impl CBackend {
         // Segment the body at each top-level suspend point — a BusXfer (resumed by
         // the bus IRQ) or an `await` (resumed by the TIMER2 tick, P6-5).  Both are hoisted
         // to the top level by the resolver; a critical cannot span one.
-        let mut segs: Vec<(Vec<&SirStmt>, Option<&SirStmt>)> = Vec::new();
-        let mut cur: Vec<&SirStmt> = Vec::new();
-        for stmt in &reaction.body {
-            if matches!(stmt, SirStmt::BusXfer { .. } | SirStmt::Await { .. }) {
-                segs.push((std::mem::take(&mut cur), Some(stmt)));
-            } else {
-                cur.push(stmt);
-            }
-        }
-        segs.push((cur, None));
+        let segs = crate::backend::split_segments(&reaction.body);
 
         let has_await = body_has_await(&reaction.body);
 
@@ -2147,13 +2134,8 @@ impl CBackend {
             v.sort_unstable();
             v
         };
-        let needs_tick = module_uses_now(module)
-            || !self.deadline_ticks.is_empty()
-            || module.watchdog_device.is_some()
-            || !await_ids.is_empty() // P6-5: the tick re-checks suspended awaits
-            // Audit A18: poll/await budgets are TIME-based (TIMER2 CAPTURE
-            // deltas), so any bounded wait needs the timer running.
-            || module.reactions.iter().any(|r| body_has_poll(&r.body) || body_has_await(&r.body));
+        // One shared condition for both printers (audit C6).
+        let needs_tick = crate::backend::module_needs_tick(module);
         let timer = match timer_plan(module) {
             Ok(p) => p,
             Err(e) => {
@@ -2532,7 +2514,11 @@ impl CBackend {
                 intenset |= 1u64 << (16 + idx);
             }
             self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 0x{:x}UL; /* INTENSET: COMPARE[0..] */", TIMER_BASE + 0x304, intenset));
-            let prio = timer_priority(module).map(|p| self.basepri_byte(p)).unwrap_or(0);
+            let prio = crate::backend::irq_plan(module)
+                .iter()
+                .find(|p| p.irqn == crate::backend::TIMER1_IRQN)
+                .map(|p| p.ipr)
+                .unwrap_or(0);
             self.line(&format!("*(volatile uint8_t *)0x{:08x}UL = 0x{:02x}U; /* NVIC IPR IRQ{} (TIMER1) priority */", 0xE000_E400u64 + TIMER_IRQN as u64, prio, TIMER_IRQN));
             self.line(&format!("*(volatile uint32_t *)0xE000E100UL = 0x{:x}UL; /* NVIC ISER0: enable TIMER1 (IRQ{}) */", 1u64 << TIMER_IRQN, TIMER_IRQN));
             self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 1UL; /* TASKS_START */", TIMER_BASE + 0x000));
@@ -2557,7 +2543,11 @@ impl CBackend {
             // byte).  The per-event write in the loop was last-write-wins on
             // the single shared GPIOTE line — declaring a high-priority button
             // after a low-priority one silently demoted the whole line.
-            if let Some(ipr) = events.iter().map(|(_, _, _, p, _)| *p).min() {
+            if let Some(ipr) = crate::backend::irq_plan(module)
+                .iter()
+                .find(|p| p.irqn == crate::backend::GPIOTE_IRQN)
+                .map(|p| p.ipr)
+            {
                 self.line(&format!(
                     "*(volatile uint8_t *)0x{:08x}UL = 0x{:02x}U; /* NVIC IPR IRQ{} (GPIOTE): most urgent contender (audit A14) */",
                     0xE000_E400u64 + GPIOTE_IRQN as u64, ipr, GPIOTE_IRQN
@@ -2571,14 +2561,11 @@ impl CBackend {
         // level so its cell critical sections still mask the right interrupts.
         // The IRQ is *enabled per-transaction* by `__bus_irq_enable()`, not here.
         if module_has_bus_xfer(module) && !bus_reactions.is_empty() {
-            let prio = module
-                .reactions
+            let pb = crate::backend::irq_plan(module)
                 .iter()
-                .filter(|r| r.yields)
-                .map(|r| r.priority)
-                .max()
-                .unwrap_or(self.max_priority);
-            let pb = self.basepri_byte(prio);
+                .find(|p| p.irqn == crate::backend::BUS_IRQN)
+                .map(|p| p.ipr)
+                .unwrap_or(0);
             self.line(&format!(
                 "*(volatile uint8_t *)0x{:08x}UL = 0x{:02x}U; /* NVIC IPR IRQ{}: bus completion priority */",
                 0xE000_E400u64 + BUS_IRQN as u64,
