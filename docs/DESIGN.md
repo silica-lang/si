@@ -498,7 +498,15 @@ statically-proven fraction; the runtime check is the sound fallback, never silen
 > **Status (implemented — static half).** Devices declare `states { … }`; an op may be guarded
 > `when <state>` and transitions with `become <state>`. The resolver tracks each device's provable
 > state through a reaction's straight-line flow: a `when S` op call when a dominating `become S` has
-> not run is a compile error; a `when`/`become` naming an undeclared state is rejected at the device.
+> not run is a compile error; a `when`/`become` naming an undeclared state is rejected at the device
+> (including a `become` nested in a `match` arm or `atomic` block).
+> **Conditional flow is a meet (audit 2026-07-04 A1).** A `become` under a `match` is *conditional*:
+> each arm's typestate facts are computed from the pre-match snapshot, and the post-match state is
+> their **intersection** — only what *every* arm establishes survives as proven. A merely-conditional
+> init therefore does not certify a later `when` call; it lowers the runtime guard below instead
+> (the state is still *establishable*, so it is not a hard error). A `become` outside a device op
+> body (at reaction level) is a compile error, not a silent no-op. `tests/typestate.rs` (branch-meet
+> cases).
 > **Persistent across reactions (audit #35 P2-2).** State established during `on sys.start` — the
 > boot-time writer that runs exactly once before the scheduler — now **persists** into every later
 > reaction (`persistent_states`), so a device configured at boot (`power_on()` → `become ready`) is

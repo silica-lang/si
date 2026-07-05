@@ -241,3 +241,88 @@ fn metal_emits_the_runtime_state_cell_guard_and_safe_drive() {
     // The guard drives the safe state on a mismatch.
     assert!(out.contains("__drive_safe"), "safe-state drive:\n{}", out);
 }
+
+// ─── Conditional `become` / branch meet (§4.1/D07, audit 2026-07-04 A1) ──────
+
+/// Does any reaction body contain a runtime typestate guard
+/// (`if state != S { DriveSafe }`)?
+fn has_runtime_guard(sir: &silicac::sir::SirModule) -> bool {
+    fn walk(stmts: &[silicac::sir::SirStmt]) -> bool {
+        use silicac::sir::SirStmt::*;
+        stmts.iter().any(|s| match s {
+            If { then, .. } => then.iter().any(|t| matches!(t, DriveSafe)) || walk(then),
+            Critical { body, .. } => walk(body),
+            _ => false,
+        })
+    }
+    sir.reactions.iter().any(|r| walk(&r.body))
+}
+
+#[test]
+fn a_become_in_one_match_arm_is_not_assumed_unconditionally() {
+    // The audit-A1 repro: `power_on()` runs only in one arm, so `ready` is NOT
+    // provable after the match — the `read()` must get a runtime guard (it used
+    // to be certified statically safe, with no error and no guard).
+    let src = rt(
+        "",
+        "  every 100ms { match n { 1 => { dev.power_on() } _ => { } }  let v = dev.read()  n = n + 1 }",
+    );
+    let sir = compile(&src);
+    assert!(has_runtime_guard(&sir), "a conditional become must lower a runtime guard");
+    // At runtime the first firing takes the `_` arm (n = 0), the device is
+    // still `idle`, and the guard drives safe state before `n` increments.
+    let t = trace(&src);
+    assert!(!t.iter().any(|l| l.contains("cell n = 1")), "guard must stop the unproven read:\n{}", t.join("\n"));
+}
+
+#[test]
+fn a_become_in_every_arm_survives_the_meet() {
+    // Both arms (incl. the wildcard) end `ready` → the intersection keeps the
+    // fact, the read is statically proven, and no runtime guard is emitted.
+    let sir = compile(&rt(
+        "",
+        "  every 100ms { match n { 1 => { dev.power_on() } _ => { dev.power_on() } }  let v = dev.read()  n = n + 1 }",
+    ));
+    assert!(!has_runtime_guard(&sir), "a fact common to all arms needs no guard");
+    let t = trace(&rt(
+        "",
+        "  every 100ms { match n { 1 => { dev.power_on() } _ => { dev.power_on() } }  let v = dev.read()  n = n + 1 }",
+    ));
+    assert!(t.iter().any(|l| l.contains("cell n = 1")), "proven read must run:\n{}", t.join("\n"));
+}
+
+#[test]
+fn a_reaction_level_become_is_a_compile_error() {
+    // `become` outside a device op body was a silent no-op (audit A1).
+    let errs = resolve_err(&program("", "become ready"));
+    assert!(
+        errs.iter().any(|m| m.contains("only meaningful inside a device op")),
+        "errs: {:?}",
+        errs
+    );
+}
+
+#[test]
+fn a_nested_become_inside_an_op_match_arm_counts_as_establishable() {
+    // The op's `become ready` sits inside a match arm; it used to be invisible
+    // (top-level scan only) → a hard "no reaction establishes" error.  Now it
+    // is establishable → runtime guard → compiles, and at runtime mode=1 takes
+    // the become arm, so the guarded read passes.
+    let src = rt(
+        "op maybe_on(mode: u32) -> () { match mode { 1 => { become ready } _ => { } } }",
+        "  every 100ms { dev.maybe_on(1)  let v = dev.read()  n = n + 1 }",
+    );
+    let sir = compile(&src);
+    assert!(has_runtime_guard(&sir), "conditional op-become must lower a runtime guard");
+    let t = trace(&src);
+    assert!(t.iter().any(|l| l.contains("cell n = 1")), "become arm taken at runtime — read must pass:\n{}", t.join("\n"));
+}
+
+#[test]
+fn a_become_to_an_undeclared_state_inside_a_match_arm_is_rejected() {
+    let errs = resolve_err(&program(
+        "op weird(mode: u32) -> () { match mode { 1 => { become flying } _ => { } } }",
+        "dev.power_on()  n = n + 1",
+    ));
+    assert!(errs.iter().any(|m| m.contains("no such state") && m.contains("flying")), "errs: {:?}", errs);
+}

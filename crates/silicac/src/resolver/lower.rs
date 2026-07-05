@@ -232,15 +232,51 @@ pub(super) fn expr_touches_cell(expr: &SirExpr, cell: &str) -> bool {
     }
 }
 
-/// Extract the root identifier name from an expression like `foo` or `foo.bar`.
-/// The typestate an op transitions the device to, if its body ends by `become`-ing
-/// a state (the last top-level `become` wins).  `None` if it makes no transition.
-pub(super) fn op_become_target(op: &OpDecl) -> Option<String> {
-    op.body.stmts.iter().rev().find_map(|s| match s {
-        Stmt::Become(state, _) => Some(state.name.clone()),
-        _ => None,
-    })
+/// Every typestate a device op *can* transition to: all `become` targets
+/// anywhere in its body, including inside `match` arms and `atomic` blocks —
+/// a conditional `become` still makes the state *reachable* (audit 2026-07-04
+/// A1).  This feeds the runtime-guard "establishable" set; the *guaranteed*
+/// post-state is tracked during lowering, where a `become` under a `match`
+/// joins by intersection across arms (§4.1/D07).
+pub(super) fn op_become_targets(op: &OpDecl) -> Vec<String> {
+    fn walk(stmts: &[Stmt], out: &mut Vec<String>) {
+        for s in stmts {
+            match s {
+                Stmt::Become(state, _) => out.push(state.name.clone()),
+                Stmt::Atomic(b, _) => walk(&b.stmts, out),
+                Stmt::Match { arms, .. } => {
+                    for a in arms {
+                        walk(&a.body.stmts, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&op.body.stmts, &mut out);
+    out
 }
+
+/// The post-`match` typestate facts (§4.1/D07, audit A1): the intersection of
+/// the per-arm end states — a fact survives only if *every* lowered arm ends
+/// with it.  Each arm's map starts from the entry snapshot, so facts no arm
+/// touches carry through the intersection.  With no lowered arms the entry
+/// facts stand (the error paths — a non-exhaustive match — already diagnosed).
+pub(super) fn meet_device_states(
+    arms: Vec<HashMap<usize, String>>,
+    entry: HashMap<usize, String>,
+) -> HashMap<usize, String> {
+    let mut iter = arms.into_iter();
+    let Some(first) = iter.next() else { return entry };
+    let rest: Vec<_> = iter.collect();
+    first
+        .into_iter()
+        .filter(|(d, s)| rest.iter().all(|m| m.get(d).is_some_and(|v| v == s)))
+        .collect()
+}
+
+/// Extract the root identifier name from an expression like `foo` or `foo.bar`.
 
 pub(super) fn expr_root_ident(expr: &Expr) -> Option<&str> {
     match &expr.kind {
