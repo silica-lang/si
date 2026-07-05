@@ -1,0 +1,43 @@
+// Pure `fn` (§4.7, audit 2026-07-04 B4) — parameters + constants only,
+// inlined at each call site (WCET/stack analyzability unchanged), early
+// `return` supported, recursion banned.  Cells, registers, and devices are
+// simply not in scope — purity by construction.
+//
+//   silicac --sim examples/pure_fn.si
+
+const V_MAX = 90
+
+fn clamp(v: u32) -> u32 {
+  if v > V_MAX {
+    return V_MAX
+  }
+  return v
+}
+
+fn ramp(step: u32) -> u32 {
+  let acc = 0
+  for i in 0..4 {
+    acc = acc + step
+  }
+  return clamp(acc)
+}
+
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+}
+
+program app {
+  use board demo as b
+
+  cell low  : u32 = 0
+  cell high : u32 = 0
+
+  every 100ms {
+    low  = ramp(5)     // 4×5 = 20 (unclamped)
+    high = ramp(30)    // 4×30 = 120 → clamped to 90
+  }
+}
+
+sim app_sim for app {
+  run until 150ms
+}

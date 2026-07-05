@@ -199,6 +199,15 @@ pub struct Resolver {
     /// order.  Int/Bool/Duration feed `const_eval` environments; Fixed folds
     /// at each use site in the enclosing fixed-point scale (like a literal).
     const_defs: HashMap<String, ConstDef>,
+    /// §4.7 (audit B4): pure functions, inlined at call sites.
+    fns: HashMap<String, FnDecl>,
+    /// Active pure-fn inline path — recursion is banned (§5.3/SIL-005).
+    fn_inlining: Vec<String>,
+    /// Early-return flags, parallel to `fn_inlining` (audit B4): inside a fn,
+    /// every lowered statement is guarded on `!flag` so `return` short-circuits
+    /// the remaining body (loops included).  Ops keep their straight-line
+    /// return contract — flag-wrapping a bus op would break §5.2 segmentation.
+    fn_ret_flags: Vec<String>,
     /// §4.1/D07 persistent typestate (audit #35 P2-2): device id → the state
     /// established during `on sys.start` (the boot-time, runs-first state writer).
     /// Non-`sys.start` reactions are seeded with this instead of starting from the
@@ -294,6 +303,9 @@ impl Resolver {
             saw_safe_policy: false,
             safe_policy: SirSafePolicy::default(),
             const_defs: HashMap::new(),
+            fns: HashMap::new(),
+            fn_inlining: Vec::new(),
+            fn_ret_flags: Vec::new(),
             persistent_states: HashMap::new(),
             inlining: Vec::new(),
             pending_match_code: None,
@@ -385,6 +397,51 @@ impl Resolver {
                     }
                 }
                 _ => {}
+            }
+        }
+
+        // ── §4.7 (audit B4): collect pure functions. ──
+        for item in &module.items {
+            if let Item::Fn(f) = item {
+                let name = f.name.name.clone();
+                self.check_ident_hazard(&name, f.name.span);
+                if self.fns.contains_key(&name) {
+                    self.err(f.name.span, format!("duplicate fn '{name}' (audit A12)"));
+                    continue;
+                }
+                // Purity (v1): no typestate transitions, no suspension.  Cells /
+                // registers / devices are unreachable by construction — the
+                // inline scope contains only the parameters (+ consts).
+                fn purity_walk(stmts: &[Stmt], errs: &mut Vec<Diag>, fname: &str) {
+                    for st in stmts {
+                        match st {
+                            Stmt::Become(_, sp) => errs.push(Diag::new(
+                                *sp,
+                                format!("fn '{fname}' is pure — `become` is a device-op transition (§4.7, audit B4)"),
+                            )),
+                            Stmt::Await { span, .. } => errs.push(Diag::new(
+                                *span,
+                                format!("fn '{fname}' is pure — it may not suspend (`await`) (§4.7, audit B4)"),
+                            )),
+                            Stmt::If { then_block, else_block, .. } => {
+                                purity_walk(&then_block.stmts, errs, fname);
+                                if let Some(e) = else_block {
+                                    purity_walk(&e.stmts, errs, fname);
+                                }
+                            }
+                            Stmt::For { body, .. } => purity_walk(&body.stmts, errs, fname),
+                            Stmt::Atomic(b, _) => purity_walk(&b.stmts, errs, fname),
+                            Stmt::Match { arms, .. } => {
+                                for a in arms {
+                                    purity_walk(&a.body.stmts, errs, fname);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                purity_walk(&f.body.stmts, &mut self.errors, &name);
+                self.fns.insert(name, f.clone());
             }
         }
 
@@ -1708,6 +1765,28 @@ impl Resolver {
     // ── Statements & expressions ──────────────────────────────────────────────
 
     fn lower_block(&mut self, block: &Block, scope: &Scope, vars: &[SirVar]) -> Vec<SirStmt> {
+        // Audit B4: inside a pure fn, guard every statement on the early-return
+        // flag so a `return` short-circuits nested blocks and loop iterations.
+        if let Some(flag) = self.fn_ret_flags.last().cloned() {
+            let mut inner_scope = Scope::new();
+            for (name, binding) in &scope.bindings {
+                inner_scope.insert(name, binding.clone());
+            }
+            let mut out = Vec::new();
+            for stmt in &block.stmts {
+                let mut chunk = Vec::new();
+                self.lower_stmt(stmt, &mut inner_scope, vars, &mut chunk);
+                out.push(SirStmt::If {
+                    cond: SirExpr::Not(Box::new(SirExpr::Load(flag.clone()))),
+                    then: chunk,
+                });
+            }
+            return out;
+        }
+        self.lower_block_plain(block, scope, vars)
+    }
+
+    fn lower_block_plain(&mut self, block: &Block, scope: &Scope, vars: &[SirVar]) -> Vec<SirStmt> {
         let mut local_scope = Scope::new();
         for (name, binding) in &scope.bindings {
             local_scope.insert(name, binding.clone());
@@ -2129,14 +2208,19 @@ impl Resolver {
                 }
             }
             Stmt::Return(expr, _) => {
-                // Inside an inlined op body, `return X` binds the op's result
-                // local; at the reaction top level it is a no-op.
+                // Inside an inlined op/fn body, `return X` binds the result
+                // local; at the reaction top level it is a no-op.  In a pure
+                // fn (audit B4) it also sets the early-return flag so the
+                // remaining body is skipped.
                 let target = self.op_result.last().cloned();
                 if let (Some(e), Some(t)) = (expr, target) {
                     let val = self.lower_expr_emit(e, scope, vars, out);
                     out.push(SirStmt::Assign { target: SirPlace::Var(t), value: val });
                 } else if let Some(e) = expr {
                     let _ = self.lower_expr_emit(e, scope, vars, out);
+                }
+                if let Some(flag) = self.fn_ret_flags.last().cloned() {
+                    out.push(SirStmt::Assign { target: SirPlace::Var(flag), value: SirExpr::Bool(true) });
                 }
             }
             Stmt::Exit(code, _) => {
@@ -2601,6 +2685,13 @@ impl Resolver {
                 self.lower_expr_emit(inner, scope, vars, out)
             }
             ExprKind::Call { callee, args, .. } => {
+                // §4.7 (audit B4): a bare-ident call to a declared pure fn
+                // inlines here (now() stays the intrinsic; device ops below).
+                if let ExprKind::Ident(fname) = &callee.kind {
+                    if fname.name != "now" && self.fns.contains_key(&fname.name) {
+                        return self.inline_fn_call(&fname.name, args, expr.span, scope, vars, out);
+                    }
+                }
                 if let ExprKind::Field(dev_expr, method) = &callee.kind {
                     if let Some(root) = expr_root_ident(dev_expr) {
                         match scope.lookup(root).cloned() {
@@ -2966,6 +3057,79 @@ impl Resolver {
         }
         self.op_result.pop();
         self.inlining.pop();
+        SirExpr::Load(result)
+    }
+
+    /// §4.7 (audit B4): inline a pure-fn call.  The inner scope holds ONLY the
+    /// parameters (consts resolve via the global table), which is what makes
+    /// the fn pure by construction: cells, registers, and devices are simply
+    /// not in scope.  Recursion is banned; the body may not suspend.
+    fn inline_fn_call(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        span: Span,
+        scope: &mut Scope,
+        vars: &[SirVar],
+        out: &mut Vec<SirStmt>,
+    ) -> SirExpr {
+        let Some(f) = self.fns.get(name).cloned() else {
+            return SirExpr::U64(0);
+        };
+        if args.len() != f.params.len() {
+            self.err(span, format!("fn '{}' takes {} arg(s), got {}", name, f.params.len(), args.len()));
+            return SirExpr::U64(0);
+        }
+        if self.fn_inlining.iter().any(|n| n == name) {
+            self.err(
+                span,
+                format!("fn '{name}' is recursive — recursion is banned so the worst-case stack stays bounded (§5.3/SIL-005)"),
+            );
+            return SirExpr::U64(0);
+        }
+        self.fn_inlining.push(name.to_string());
+        // Args evaluate in the CALLER's scope, then bind as typed temps.
+        let mut inner = Scope::new();
+        for (p, a) in f.params.iter().zip(args) {
+            let saved = self.save_arith();
+            let p_ty = self.resolve_type_expr_checked(&p.1);
+            self.set_arith_ty(&p_ty);
+            let v = self.lower_expr_emit(a, scope, vars, out);
+            self.restore_arith(saved);
+            let tmp = self.fresh("fnarg");
+            self.local_types.insert(tmp.clone(), p_ty.clone());
+            out.push(SirStmt::Assign { target: SirPlace::Var(tmp.clone()), value: v });
+            inner.insert(&p.0.name, Binding::Local(tmp, p_ty));
+        }
+        let result = self.fresh("fnr");
+        let ret_ty = f.ret.as_ref().map(|t| self.resolve_type_expr_checked(t)).unwrap_or(SirType::U32);
+        self.local_types.insert(result.clone(), ret_ty);
+        out.push(SirStmt::Assign { target: SirPlace::Var(result.clone()), value: SirExpr::U64(0) });
+        // Early-return flag: `return` sets it; every statement in the body
+        // (at every nesting level, via lower_block's guard) is skipped once
+        // it is set, so `if cond { return 100 }  return s` behaves.
+        let ret_flag = self.fresh("fnret");
+        self.local_types.insert(ret_flag.clone(), SirType::Bool);
+        out.push(SirStmt::Assign { target: SirPlace::Var(ret_flag.clone()), value: SirExpr::Bool(false) });
+        self.op_result.push(result.clone());
+        self.fn_ret_flags.push(ret_flag.clone());
+        let before = out.len();
+        for stmt in &f.body.stmts {
+            let mut chunk = Vec::new();
+            self.lower_stmt(stmt, &mut inner, vars, &mut chunk);
+            out.push(SirStmt::If {
+                cond: SirExpr::Not(Box::new(SirExpr::Load(ret_flag.clone()))),
+                then: chunk,
+            });
+        }
+        self.fn_ret_flags.pop();
+        self.op_result.pop();
+        self.fn_inlining.pop();
+        // Belt-and-braces (purity_walk rejects these at declaration): the
+        // lowered body must not suspend.
+        if body_yields(&out[before..]) || out[before..].iter().any(|s| matches!(s, SirStmt::Await { .. })) {
+            self.err(span, format!("fn '{name}' may not suspend (§4.7, audit B4)"));
+        }
         SirExpr::Load(result)
     }
 

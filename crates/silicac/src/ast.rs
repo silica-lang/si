@@ -83,6 +83,8 @@ pub struct Module {
 pub enum Item {
     /// `const NAME [: type] = <const-expr>` (§4.7, audit B3).
     Const(ConstDecl),
+    /// `fn name(…) [-> type] { … }` (§4.7, audit B4) — a pure inline function.
+    Fn(FnDecl),
     Program(ProgramDef),
     Device(DeviceDef),
     Board(BoardDef),
@@ -139,6 +141,19 @@ pub enum SafePolicy {
 /// compile-time constant: integer / bool / duration / fixed-point decimal.
 /// Folds at resolve time; usable in expressions, `for` bounds, and
 /// config/`where` evaluation.  Top-level (module) scope.
+/// `fn name(p: type, …) [-> type] { … }` (§4.7, audit B4) — a PURE function:
+/// parameters and constants only (no cells, registers, devices, faults, or
+/// suspension), inlined at each call site so WCET/stack analyzability is
+/// unchanged.  Recursion is banned (§5.3/SIL-005).
+#[derive(Debug, Clone)]
+pub struct FnDecl {
+    pub name: Ident,
+    pub params: Vec<(Ident, TypeExpr)>,
+    pub ret: Option<TypeExpr>,
+    pub body: Block,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone)]
 pub struct ConstDecl {
     pub name: Ident,

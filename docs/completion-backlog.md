@@ -748,8 +748,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       hazard/range diagnostics; fixed consts scale at the use site like literals.
       std bme280 names ADDR/REG_TEMP/T0/SPAN (bit-identical, 25.00°C pinned). +7
       tests; bus_parity + fixed_metal re-PASS.
-- [ ] B4 Pure `fn` (non-yielding, non-register-touching first); SIR-level functions or
-      cached inlining (relieves M7's multiplicative inlining).
+- [x] B4 Pure `fn` — PR #128. Top-level fn with purity by construction (params +
+      consts only in scope; become/await declaration-rejected), per-call-site
+      inlining (recursion banned), early return via a per-call flag guarding every
+      statement (ops keep straight-line returns — flag-wrap would break §5.2
+      segmentation), callable from reactions + op bodies. +7 tests; sim 20/90 ≡
+      Renode 0x5A live. (Inline caching → D4.)
 - [ ] B5 Fixed-size arrays + non-scalar container element types.
 - [ ] B6 `transfer(addr, tx: buffer, rx: buffer)` block-bus primitive (SIL-003) on the
       i2c/spi interfaces + backends; per-register ops become sugar over it.
