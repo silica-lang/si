@@ -340,8 +340,24 @@ impl Parser {
         let name = self.eat_ident()?;
         self.eat(&Token::Colon)?;
         let ty = self.parse_type()?;
-        self.eat(&Token::Eq)?;
-        let init = self.parse_expr()?;
+        // Audit D6: container cells (ring/buffer/pool/array) start empty/zeroed
+        // by definition — the `= 0` initializer was dead text.  It is now
+        // optional for containers (scalars still require one).
+        let is_container = matches!(
+            ty.kind,
+            TypeKind::Ring(..) | TypeKind::Buffer(..) | TypeKind::Pool(..) | TypeKind::Array(..)
+        );
+        let init = if self.peek() == Some(&Token::Eq) {
+            self.advance();
+            self.parse_expr()?
+        } else if is_container {
+            Expr { kind: ExprKind::IntLit(0), span: ty.span }
+        } else {
+            return Err(ParseError::new(
+                self.current_span(),
+                "a scalar cell needs an initializer (`cell x : u32 = 0`); only container cells (ring/buffer/pool/array) may omit it",
+            ));
+        };
         self.eat_optional_semi();
         let end = self.prev_span().end;
         Ok(CellDecl { name, ty, init, span: Span::new(start, end) })

@@ -846,10 +846,13 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       const env — pure resolver gave 0); typo'd needs wiring errors at the
       instance; NeedVal::Const wiring (addr = 0x76, new ast::NeedWire); named
       args rejected not dropped; non-const where-env values error. +6 tests.
-- [ ] D6 Idiom/container ergonomics (M8): `pool.alloc() -> handle or fault{exhausted}`;
-      checked `ring.push`/`buffer` variants; drop the dead pool initializer; decide the
-      `1v5` literal (type it or drop `NvM`); rewrite `examples/typestate.si` around
-      `sys.start` + `persistent_states`.
+- [x] D6 Container/idiom ergonomics — PR #143. pool.is_full/is_empty predicates
+      (checked-alloc idiom; alloc keeps the bounded sentinel — decision documented);
+      bounds-checked access idioms documented (if i < a.len()); dead container
+      initializer optional (cell r : ring<u32,4>); 3v3/1v5 DECIDED as unit-annotated
+      fixed decimals (§4.6 rationale); typestate.si rewritten to boot-init +
+      statically-proven steady state (negative pinned). +3 tests.
+      — **Cluster P8-D complete (6/6).**
 
 ### Cluster P8-E — growth (demand-ordered, last)
 - [ ] E1 Modules/imports: `use std.i2c`-style, file-level namespaces; std no longer
