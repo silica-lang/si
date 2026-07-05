@@ -1144,6 +1144,31 @@ impl<'m> Sim<'m> {
         match expr {
             SirExpr::Bool(b) => *b as u64,
             SirExpr::U64(n) => *n,
+            // Audit A11: width/signedness-aware ordered comparison — mask to
+            // the declared width, sign-extend when signed, compare exactly.
+            SirExpr::Cmp { op, width, signed, lhs, rhs } => {
+                let ext = |v: u64| -> i64 {
+                    let w = (*width).clamp(1, 64) as u32;
+                    let masked = if w >= 64 { v } else { v & ((1u64 << w) - 1) };
+                    if *signed && w < 64 && (masked >> (w - 1)) & 1 == 1 {
+                        (masked | !((1u64 << w) - 1)) as i64
+                    } else if *signed {
+                        masked as i64
+                    } else {
+                        // Unsigned compare via the same path: masked values
+                        // fit in i64 for w ≤ 63; w = 64 unsigned keeps BinOp.
+                        masked as i64
+                    }
+                };
+                let (a, b) = (ext(self.eval_expr(lhs, frame)), ext(self.eval_expr(rhs, frame)));
+                (match op {
+                    SirBinOp::Lt => a < b,
+                    SirBinOp::Le => a <= b,
+                    SirBinOp::Gt => a > b,
+                    SirBinOp::Ge => a >= b,
+                    _ => false,
+                }) as u64
+            }
             SirExpr::Bytes(_) => 0,
             SirExpr::Load(name) => {
                 // Shared cells from global storage; everything else is a local.
@@ -1199,12 +1224,20 @@ impl<'m> Sim<'m> {
             // Explicit cast (§4.3): a narrowing cast truncates to `to_width`
             // bits; widening is identity.  (Signed reinterpretation is not
             // separately modelled — the sim's value domain is unsigned u64.)
-            SirExpr::Cast { inner, to_width, .. } => {
+            SirExpr::Cast { inner, to_width, signed } => {
+                // Audit A11: a cast to a signed target sign-extends from the
+                // target width (matching the C backend's `(int32_t)(int8_t)x`
+                // semantics); unsigned casts truncate as before.
                 let v = self.eval_expr(inner, frame);
                 if *to_width >= 64 {
                     v
                 } else {
-                    v & ((1u64 << to_width) - 1)
+                    let masked = v & ((1u64 << to_width) - 1);
+                    if *signed && (masked >> (to_width - 1)) & 1 == 1 {
+                        masked | !((1u64 << to_width) - 1)
+                    } else {
+                        masked
+                    }
                 }
             }
             // Fixed-point multiply/divide with rescale (§4.3, P0-3c).

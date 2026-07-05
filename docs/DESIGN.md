@@ -170,6 +170,15 @@ throughout the document; every snippet is meant to parse under it.
 > port's data-register width — `pin(261)` used to silently poke bit 5 via `as u8`), IRQ lines
 > (≤ 495), `alt_fn` (≤ 15), and `fixed<I,F>` shapes (I+F in 1..=64) are spanned diagnostics
 > when out of range, never silent truncations.
+>
+> **Signed correctness (audit 2026-07-04 A11).** Unary minus exists (`cell t : s32 = -5`; a
+> literal folds to two's complement at the context width, a runtime `-x` lowers to `0 - x` so
+> `-INT_MIN` traps by default), negative literals check the signed lower bound (`-200` does not
+> fit an `s8`; `-5` is rejected unsigned), negating a declared-unsigned value is an error, and
+> ordered comparisons on signed operands lower to a width/signedness-carrying `SirExpr::Cmp` so
+> all three consumers compare identically — previously `t < 0` on an `s32` was TRUE on C-metal
+> and FALSE on the sim (raw) and LLVM (`icmp ult`), a silent three-way divergence.  The sim also
+> sign-extends casts to signed targets.  Gate: `harness/signed_cmp.sh` (C and `BUILD=llvm`).
 
 ### 3.2 A leaf device: `uart`
 

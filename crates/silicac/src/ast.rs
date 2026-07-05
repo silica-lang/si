@@ -703,6 +703,10 @@ pub enum ExprKind {
     },
     /// Unary `not <expr>`.
     Not(Box<Expr>),
+    /// Unary minus (audit A11): `-x` / `-5`.  A literal operand folds to a
+    /// two's-complement constant; a runtime operand lowers to `0 - x` in the
+    /// enclosing arithmetic context (so `-INT_MIN` traps by default, §4.3).
+    Neg(Box<Expr>),
     /// `<expr> as <type>` — an explicit numeric cast (§4.3): the only way to
     /// narrow or change signedness, since neither is ever implicit.
     Cast(Box<Expr>, TypeExpr),

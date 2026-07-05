@@ -35,6 +35,7 @@ impl Resolver {
                 let _ = self.time_kind(inner, scope);
                 TimeKind::Scalar
             }
+            ExprKind::Neg(inner) => self.time_kind(inner, scope),
             ExprKind::Assign(lhs, rhs) => {
                 let target = self.place_time_kind(lhs, scope);
                 let val = self.time_kind(rhs, scope);
@@ -148,6 +149,7 @@ impl Resolver {
             },
             ExprKind::Cast(_, ty) => resolve_type_expr(ty),
             ExprKind::Try(inner) => self.expr_sirtype(inner, scope),
+            ExprKind::Neg(inner) => self.expr_sirtype(inner, scope), // audit A11
             ExprKind::BinOp { lhs, .. } => self.expr_sirtype(lhs, scope),
             ExprKind::FixedLit(..) => SirType::Fixed { int_bits: 16, frac_bits: 16, signed: true },
             // A composed-device op call adopts the op's declared return type — so
@@ -184,6 +186,19 @@ impl Resolver {
             ExprKind::Not(inner) => {
                 let _ = self.value_type(inner, scope);
                 ValType::Flexible
+            }
+            // Audit A11: `-x` requires a signed (or still-flexible) operand —
+            // negating a declared-unsigned value is a compile error, not a
+            // silent two's-complement reinterpretation.
+            ExprKind::Neg(inner) => {
+                let v = self.value_type(inner, scope);
+                if let ValType::Int { signed: false, width } = v {
+                    self.err(
+                        expr.span,
+                        format!("cannot negate an unsigned {width}-bit value (§4.3, audit A11)"),
+                    );
+                }
+                v
             }
             ExprKind::BinOp { op, lhs, rhs } => {
                 let l = self.value_type(lhs, scope);
@@ -304,6 +319,26 @@ impl Resolver {
                         if signed { "signed" } else { "unsigned" }
                     ),
                 );
+            }
+        }
+        // Audit A11: a negative literal checks against the signed LOWER bound
+        // (`-200` does not fit an s8); on an unsigned target it is an error.
+        if let (ValType::Int { width, signed }, ExprKind::Neg(inner)) = (target, &rhs.kind) {
+            if let ExprKind::IntLit(n) = inner.kind {
+                if !signed {
+                    self.err(
+                        span,
+                        format!("literal -{n} cannot be stored in a {width}-bit unsigned integer (§4.3)"),
+                    );
+                } else {
+                    let min_mag: u128 = 1u128 << (width - 1); // |min| = 2^(w-1)
+                    if (n as u128) > min_mag {
+                        self.err(
+                            span,
+                            format!("literal -{n} does not fit in a {width}-bit signed integer (§4.3)"),
+                        );
+                    }
+                }
             }
         }
     }

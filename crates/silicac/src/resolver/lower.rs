@@ -223,6 +223,7 @@ pub(super) fn expr_touches_cell(expr: &SirExpr, cell: &str) -> bool {
         SirExpr::FixedArith { lhs, rhs, .. } => expr_touches_cell(lhs, cell) || expr_touches_cell(rhs, cell),
         SirExpr::BinOp(_, l, r) => expr_touches_cell(l, cell) || expr_touches_cell(r, cell),
         SirExpr::Arith { lhs, rhs, .. } => expr_touches_cell(lhs, cell) || expr_touches_cell(rhs, cell),
+        SirExpr::Cmp { lhs, rhs, .. } => expr_touches_cell(lhs, cell) || expr_touches_cell(rhs, cell),
         SirExpr::RingLen(r) | SirExpr::RingEmpty(r) | SirExpr::RingFull(r) => r == cell,
         SirExpr::BufferGet { buffer, index } => buffer == cell || expr_touches_cell(index, cell),
         SirExpr::BufferLen(b) => b == cell,
@@ -611,6 +612,12 @@ pub(super) fn const_eval(e: &Expr, env: &HashMap<String, ConstVal>) -> Option<Co
         ExprKind::Not(inner) => match const_eval(inner, env)? {
             ConstVal::Bool(b) => Some(ConstVal::Bool(!b)),
             ConstVal::Int(_) => None,
+        },
+        // Audit A11: unary minus folds to two's complement (config/`where`
+        // values stay u64-raw; consumers interpret by declared type).
+        ExprKind::Neg(inner) => match const_eval(inner, env)? {
+            ConstVal::Int(n) => Some(ConstVal::Int((n as i64).wrapping_neg() as u64)),
+            ConstVal::Bool(_) => None,
         },
         ExprKind::BinOp { op, lhs, rhs } => {
             let l = const_eval(lhs, env)?;

@@ -441,6 +441,12 @@ pub enum SirExpr {
     /// `to_width` bits (narrowing) or zero/sign-extend (widening); `signed`
     /// records the target signedness for the C emission.
     Cast { inner: Box<SirExpr>, to_width: u8, signed: bool },
+    /// Width/signedness-aware ordered comparison (audit A11): `<` on an `s32`
+    /// must compare signed on every consumer.  (The C backend compared at
+    /// native signed C types while the sim and LLVM compared raw/unsigned —
+    /// a three-way divergence.)  Operands are masked to `width` and, when
+    /// `signed`, sign-extended before comparing.
+    Cmp { op: SirBinOp, width: u8, signed: bool, lhs: Box<SirExpr>, rhs: Box<SirExpr> },
     /// A fixed-point rescaling cast (§4.3, audit #35 P0-3a): convert between
     /// `fixed<I,F>` scales (or int↔fixed) by shifting the binary point.
     /// `shift > 0` shifts left (more fractional bits), `shift < 0` shifts right
