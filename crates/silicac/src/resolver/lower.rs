@@ -276,6 +276,12 @@ pub(super) fn op_become_targets(op: &OpDecl) -> Vec<String> {
             match s {
                 Stmt::Become(state, _) => out.push(state.name.clone()),
                 Stmt::Atomic(b, _) => walk(&b.stmts, out),
+                Stmt::If { then_block, else_block, .. } => {
+                    walk(&then_block.stmts, out);
+                    if let Some(e) = else_block {
+                        walk(&e.stmts, out);
+                    }
+                }
                 Stmt::Match { arms, .. } => {
                     for a in arms {
                         walk(&a.body.stmts, out);

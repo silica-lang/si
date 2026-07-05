@@ -732,8 +732,11 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       — **Cluster P8-A complete (19/19).**
 
 ### Cluster P8-B — the expressiveness floor (each preserves WCET/stack analyzability)
-- [ ] B1 `if`/`else` statement — lowers onto existing `SirStmt::If`; totality not
-      required (unlike `match`).
+- [x] B1 `if`/`else` statement — PR #125. `if <cond> { } [else if | else { }]`,
+      condition below assignment precedence (poll-style); lowers via a captured bool
+      temp onto SirStmt::If (all consumers unchanged); A1 typestate meet across arms
+      (one-arm become → runtime guard, both-arm → static; missing else = entry facts);
+      all walkers recurse. +7 tests, examples/if_else.si, metal_vs_sim re-PASS.
 - [ ] B2 Bounded `for i in 0..N` with comptime-required bound (unroll or bounded SIR
       loop; stack analysis unaffected either way).
 - [ ] B3 `const` items + comptime folding through them; replace `std/bme280.si` magic

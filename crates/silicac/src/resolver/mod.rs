@@ -1139,6 +1139,12 @@ impl Resolver {
                     match stmt {
                         Stmt::Become(state, span) => out.push((&state.name, *span)),
                         Stmt::Atomic(b, _) => walk_becomes(&b.stmts, out),
+                        Stmt::If { then_block, else_block, .. } => {
+                            walk_becomes(&then_block.stmts, out);
+                            if let Some(e) = else_block {
+                                walk_becomes(&e.stmts, out);
+                            }
+                        }
                         Stmt::Match { arms, .. } => {
                             for a in arms {
                                 walk_becomes(&a.body.stmts, out);
@@ -1235,6 +1241,13 @@ impl Resolver {
             Stmt::Let(l) => self.collect_established_expr(&l.init, scope),
             Stmt::Expr(e) => self.collect_established_expr(e, scope),
             Stmt::Poll { cond, .. } | Stmt::Await { cond, .. } => self.collect_established_expr(cond, scope),
+            Stmt::If { cond, then_block, else_block, .. } => {
+                self.collect_established_expr(cond, scope);
+                self.collect_established(then_block, scope);
+                if let Some(e) = else_block {
+                    self.collect_established(e, scope);
+                }
+            }
             Stmt::Atomic(b, _) => self.collect_established(b, scope),
             Stmt::Return(Some(e), _) => self.collect_established_expr(e, scope),
             Stmt::Exit(e, _) => self.collect_established_expr(e, scope),
@@ -1902,6 +1915,39 @@ impl Resolver {
                     within_ns,
                     recheck_ns,
                 });
+            }
+            Stmt::If { cond, then_block, else_block, .. } => {
+                // Audit B1: the plain conditional.  §4.5/§4.3 checks on the
+                // condition, then lower onto SirStmt::If (which has no else)
+                // via a captured condition temp: `if c {then}` + `if !c {else}`.
+                let _ = self.time_kind(cond, scope);
+                let _ = self.value_type(cond, scope);
+                let c = self.fresh("if");
+                self.local_types.insert(c.clone(), SirType::Bool); // audit A4
+                let cv = self.lower_expr_emit(cond, scope, vars, out);
+                out.push(SirStmt::Assign { target: SirPlace::Var(c.clone()), value: cv });
+                // §4.1/D07 (audit A1): a `become` under either arm is
+                // conditional — each arm lowers from the pre-if snapshot and
+                // the post-if facts are the intersection.  A missing else arm
+                // contributes the entry facts (the fall-through path).
+                let entry_states = self.device_states.clone();
+                let mut arm_states: Vec<HashMap<usize, String>> = Vec::new();
+                self.device_states = entry_states.clone();
+                let then = self.lower_block(then_block, scope, vars);
+                arm_states.push(std::mem::take(&mut self.device_states));
+                out.push(SirStmt::If { cond: SirExpr::Load(c.clone()), then });
+                if let Some(eb) = else_block {
+                    self.device_states = entry_states.clone();
+                    let els = self.lower_block(eb, scope, vars);
+                    arm_states.push(std::mem::take(&mut self.device_states));
+                    out.push(SirStmt::If {
+                        cond: SirExpr::Not(Box::new(SirExpr::Load(c))),
+                        then: els,
+                    });
+                } else {
+                    arm_states.push(entry_states.clone());
+                }
+                self.device_states = meet_device_states(arm_states, entry_states);
             }
             Stmt::Become(state, span) => {
                 // §4.1/D07 — a typestate transition on the device whose op body
