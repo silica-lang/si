@@ -244,3 +244,33 @@ fn duplicate_devices_boards_ops_states_and_instances_are_rejected() {
     );
     assert!(resolve_errs(&src3).iter().any(|m| m.contains("duplicate instance 'x0'")));
 }
+
+// ─── Audit A15: hazardous identifiers are rejected, not pasted into C/IR ─────
+
+#[test]
+fn c_keywords_runtime_symbols_and_reserved_prefixes_are_rejected() {
+    for (name, frag) in [
+        ("while", "cell while : u32 = 0"),
+        ("main", "cell main : u32 = 0"),
+        ("__sneaky", "cell __sneaky : u32 = 0"),
+    ] {
+        let src = format!(
+            "{DUP_BOARD}\nprogram p {{ use board demo as dev\n  {frag}\n  cell n : u32 = 0\n  every 100ms {{ n = n + 1 }} }}"
+        );
+        // `while`-as-ident may already fail at parse (keyword-free grammar
+        // accepts it as Ident today); accept either a parse or resolve error.
+        let tokens = lexer::lex(&src).expect("lex");
+        match parser::parse(tokens) {
+            Err(_) => continue, // rejected at parse — fine
+            Ok(mut ast) => {
+                let std_items = silicac::load_std_items(&silicac::default_std_dir()).expect("std");
+                ast.items.splice(0..0, std_items);
+                let errs = resolver::resolve(&ast).expect_err(&format!("`{name}` must be rejected"));
+                assert!(
+                    errs.iter().any(|d| d.msg.contains("audit A15")),
+                    "`{name}`: {errs:?}"
+                );
+            }
+        }
+    }
+}

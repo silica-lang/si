@@ -943,7 +943,7 @@ impl LlvmBackend {
             let mut cond: Option<String> = None;
             for id in &yielding {
                 let s = self.fresh();
-                self.inst(&format!("{} = load i32, ptr @__rf_{}_state", s, id));
+                self.inst(&format!("{} = load volatile i32, ptr @__rf_{}_state", s, id));
                 let z = self.fresh();
                 self.inst(&format!("{} = icmp eq i32 {}, 0", z, s));
                 cond = Some(match cond {
@@ -957,7 +957,7 @@ impl LlvmBackend {
             }
             if !self.deadline_ticks.is_empty() {
                 let m = self.fresh();
-                self.inst(&format!("{} = load i32, ptr @__deadline_missed", m));
+                self.inst(&format!("{} = load volatile i32, ptr @__deadline_missed", m));
                 let notm = self.fresh();
                 self.inst(&format!("{} = icmp eq i32 {}, 0", notm, m));
                 cond = Some(match cond {
@@ -1243,8 +1243,8 @@ impl LlvmBackend {
         self.inst(&format!("switch i32 {}, label %{} [ {} ]", st, default_l, arms.join(" ")));
         // case 0: reset retry/fault, then enter segment 0.
         self.label(&seg0_reset);
-        self.inst(&format!("store i32 0, ptr @{}retry", prefix));
-        self.inst(&format!("store i32 0, ptr @{}faulted", prefix));
+        self.inst(&format!("store volatile i32 0, ptr @{}retry", prefix));
+        self.inst(&format!("store volatile i32 0, ptr @{}faulted", prefix));
         self.inst(&format!("br label %{}", body_labels[0]));
 
         for (i, (pre, xfer)) in segs.iter().enumerate() {
@@ -1262,17 +1262,17 @@ impl LlvmBackend {
                     let bodyl = self.fresh_label("awbody");
                     self.inst(&format!("br i1 {}, label %{}, label %{}", c, resolved, notyet));
                     self.label(&resolved);
-                    self.inst(&format!("store i32 0, ptr @{}await", prefix));
+                    self.inst(&format!("store volatile i32 0, ptr @{}await", prefix));
                     self.inst(&format!("br label %{}", bodyl));
                     self.label(&notyet);
                     let dl = self.fresh();
-                    self.inst(&format!("{} = load i32, ptr @{}await_deadline", dl, prefix));
+                    self.inst(&format!("{} = load volatile i32, ptr @{}await_deadline", dl, prefix));
                     let z = self.fresh();
                     self.inst(&format!("{} = icmp eq i32 {}, 0", z, dl));
                     self.inst(&format!("br i1 {}, label %{}, label %{}", z, timeout, still));
                     self.label(&timeout);
-                    self.inst(&format!("store i32 1, ptr @{}faulted", prefix));
-                    self.inst(&format!("store i32 0, ptr @{}await", prefix));
+                    self.inst(&format!("store volatile i32 1, ptr @{}faulted", prefix));
+                    self.inst(&format!("store volatile i32 0, ptr @{}await", prefix));
                     self.emit_disposition(reaction.disposition, &prefix, &body_labels[0]);
                     self.label(&still);
                     self.inst("ret void");
@@ -1284,14 +1284,14 @@ impl LlvmBackend {
                     // bus is free, instead of decoding a result that never came.
                     if let Some(kl) = kick_labels[i - 1].clone() {
                         let w = self.fresh();
-                        self.inst(&format!("{} = load i32, ptr @__bus_waiting_{}", w, n));
+                        self.inst(&format!("{} = load volatile i32, ptr @__bus_waiting_{}", w, n));
                         let wnz = self.fresh();
                         self.inst(&format!("{} = icmp ne i32 {}, 0", wnz, w));
                         let retry = self.fresh_label("regrant");
                         let decode = self.fresh_label("decode");
                         self.inst(&format!("br i1 {}, label %{}, label %{}", wnz, retry, decode));
                         self.label(&retry);
-                        self.inst(&format!("store i32 0, ptr @__bus_waiting_{}", n));
+                        self.inst(&format!("store volatile i32 0, ptr @__bus_waiting_{}", n));
                         self.inst(&format!("br label %{}", kl));
                         self.label(&decode);
                     }
@@ -1303,7 +1303,7 @@ impl LlvmBackend {
                         self.emit_bus_resume(*device, op, &dref, &prefix);
                         if *propagate {
                             let f = self.fresh();
-                            self.inst(&format!("{} = load i32, ptr @{}faulted", f, prefix));
+                            self.inst(&format!("{} = load volatile i32, ptr @{}faulted", f, prefix));
                             let nz = self.fresh();
                             self.inst(&format!("{} = icmp ne i32 {}, 0", nz, f));
                             let disp = self.fresh_label("disp");
@@ -1354,30 +1354,30 @@ impl LlvmBackend {
                     self.inst(&format!("br i1 {}, label %{}, label %{}", claim, doclaim, dowait));
                     self.label(&doclaim);
                     self.emit_bus_kick(*device, op, args, n);
-                    self.inst(&format!("store i32 0, ptr @__bus_waiting_{}", n));
-                    self.inst(&format!("store i32 {}, ptr @{}state", i + 1, prefix));
+                    self.inst(&format!("store volatile i32 0, ptr @__bus_waiting_{}", n));
+                    self.inst(&format!("store volatile i32 {}, ptr @{}state", i + 1, prefix));
                     self.m_asm("dmb 0xf", "claim state committed before lowering the mask");
                     self.inst(&format!("call void asm sideeffect \"msr basepri, $0\", \"r,~{{memory}}\"(i32 {})", bp_saved));
                     self.inst("ret void");
                     self.label(&dowait);
-                    self.inst(&format!("store i32 1, ptr @__bus_waiting_{}", n));
-                    self.inst(&format!("store i32 {}, ptr @{}state", i + 1, prefix));
+                    self.inst(&format!("store volatile i32 1, ptr @__bus_waiting_{}", n));
+                    self.inst(&format!("store volatile i32 {}, ptr @{}state", i + 1, prefix));
                     self.m_asm("dmb 0xf", "wait state committed before lowering the mask");
                     self.inst(&format!("call void asm sideeffect \"msr basepri, $0\", \"r,~{{memory}}\"(i32 {})", bp_saved));
                     self.inst("ret void");
                 } else {
                     self.emit_bus_kick(*device, op, args, n);
-                    self.inst(&format!("store i32 {}, ptr @{}state", i + 1, prefix));
+                    self.inst(&format!("store volatile i32 {}, ptr @{}state", i + 1, prefix));
                     self.inst("ret void");
                 }
             } else if let Some(SirStmt::Await { within_ns, .. }) = xfer {
                 let ticks = within_ns.div_ceil(1_000_000).max(1);
-                self.inst(&format!("store i32 1, ptr @{}await", prefix));
-                self.inst(&format!("store i32 {}, ptr @{}await_deadline", ticks, prefix));
-                self.inst(&format!("store i32 {}, ptr @{}state", i + 1, prefix));
+                self.inst(&format!("store volatile i32 1, ptr @{}await", prefix));
+                self.inst(&format!("store volatile i32 {}, ptr @{}await_deadline", ticks, prefix));
+                self.inst(&format!("store volatile i32 {}, ptr @{}state", i + 1, prefix));
                 self.inst("ret void");
             } else {
-                self.inst(&format!("store i32 0, ptr @{}state", prefix));
+                self.inst(&format!("store volatile i32 0, ptr @{}state", prefix));
                 self.inst("ret void");
             }
         }
@@ -1388,6 +1388,14 @@ impl LlvmBackend {
         self.functions.push_str(&self.body);
         self.functions.push_str("}\n\n");
         self.frame = None;
+        // Audit A15: drop this frame's temp names from the var map.  They were
+        // inserted `is_global`, so `vars.retain(|_, v| v.2)` kept them forever —
+        // a LATER non-yielding reaction reusing the same user local name then
+        // skipped its alloca and stored to `@name`, an undefined global
+        // (invalid IR from valid source).
+        for t in &temps {
+            self.vars.remove(t);
+        }
 
         // Trigger entry: coalesce a re-fire that arrives while in flight (§5.1).
         self.body.clear();
@@ -1405,7 +1413,7 @@ impl LlvmBackend {
         // Arm this activation's `within` deadline (P5-4): if it is still in flight
         // when the TIMER2 countdown elapses, it overran (§4.5/§5.6).
         if let Some(&ticks) = self.deadline_ticks.get(&n) {
-            self.inst(&format!("store i32 {}, ptr @__deadline_{} ; arm `within` deadline", ticks, n));
+            self.inst(&format!("store volatile i32 {}, ptr @__deadline_{} ; arm `within` deadline", ticks, n));
         }
         self.inst(&format!("call void @__react_{}_run()", n));
         self.inst("ret void");
@@ -1439,13 +1447,13 @@ impl LlvmBackend {
         let contenders = self.bus_contenders[&device].clone();
         let n_pri = contenders.iter().find(|(id, _)| *id == n).map(|(_, p)| *p).unwrap_or(0);
         let owner = self.fresh();
-        self.inst(&format!("{} = load i32, ptr @__bus_owner", owner));
+        self.inst(&format!("{} = load volatile i32, ptr @__bus_owner", owner));
         let mut cond = self.fresh();
         self.inst(&format!("{} = icmp eq i32 {}, -1", cond, owner));
         for (id, p) in &contenders {
             if *id != n && *p > n_pri {
                 let w = self.fresh();
-                self.inst(&format!("{} = load i32, ptr @__bus_waiting_{}", w, id));
+                self.inst(&format!("{} = load volatile i32, ptr @__bus_waiting_{}", w, id));
                 let wz = self.fresh();
                 self.inst(&format!("{} = icmp eq i32 {}, 0", wz, w));
                 let and = self.fresh();
@@ -1482,7 +1490,7 @@ impl LlvmBackend {
         self.inst(&format!("{} = inttoptr i64 {} to ptr", p_cr, cr));
         self.inst(&format!("store volatile i32 {}, ptr {} ; CR kick", kick, p_cr));
         self.m_asm("dsb 0xf", "kick committed before IRQ enable");
-        self.inst(&format!("store i32 {}, ptr @__bus_owner", n));
+        self.inst(&format!("store volatile i32 {}, ptr @__bus_owner", n));
         self.m_store32(0xE000_E280, &(1u64 << BUS_IRQN).to_string(), "NVIC ICPR clear stale bus pending");
         self.m_store32(NVIC_ISER0, &(1u64 << BUS_IRQN).to_string(), "NVIC ISER enable bus IRQ");
     }
@@ -1525,7 +1533,7 @@ impl LlvmBackend {
         }
         self.inst(&format!("br label %{}", contl));
         self.label(&badl);
-        self.inst(&format!("store i32 1, ptr @{}faulted", prefix));
+        self.inst(&format!("store volatile i32 1, ptr @{}faulted", prefix));
         self.inst(&format!("br label %{}", contl));
         self.label(&contl);
     }
@@ -1597,7 +1605,7 @@ impl LlvmBackend {
         match disp {
             SirDisposition::Retry { max } => {
                 let r = self.fresh();
-                self.inst(&format!("{} = load i32, ptr @{}retry", r, prefix));
+                self.inst(&format!("{} = load volatile i32, ptr @{}retry", r, prefix));
                 let lt = self.fresh();
                 self.inst(&format!("{} = icmp ult i32 {}, {}", lt, r, max));
                 let retry = self.fresh_label("retry");
@@ -1606,15 +1614,15 @@ impl LlvmBackend {
                 self.label(&retry);
                 let r1 = self.fresh();
                 self.inst(&format!("{} = add i32 {}, 1", r1, r));
-                self.inst(&format!("store i32 {}, ptr @{}retry", r1, prefix));
-                self.inst(&format!("store i32 0, ptr @{}faulted", prefix));
+                self.inst(&format!("store volatile i32 {}, ptr @{}retry", r1, prefix));
+                self.inst(&format!("store volatile i32 0, ptr @{}faulted", prefix));
                 self.inst(&format!("br label %{}", seg0));
                 self.label(&exhaust);
                 // Audit A8: exhausted retries escalate → Layer 3.
                 self.emit_drive_safe_and_halt(6, "retries exhausted → Layer 3 (audit A8)");
             }
             SirDisposition::Skip => {
-                self.inst(&format!("store i32 0, ptr @{}state", prefix));
+                self.inst(&format!("store volatile i32 0, ptr @{}state", prefix));
                 self.inst("ret void");
             }
             SirDisposition::Escalate => {
@@ -1637,8 +1645,8 @@ impl LlvmBackend {
         self.m_asm("dsb 0xf", "disable takes effect");
         self.m_asm("isb 0xf", "before proceeding");
         let o = self.fresh();
-        self.inst(&format!("{} = load i32, ptr @__bus_owner", o));
-        self.inst("store i32 -1, ptr @__bus_owner");
+        self.inst(&format!("{} = load volatile i32, ptr @__bus_owner", o));
+        self.inst("store volatile i32 -1, ptr @__bus_owner");
         let done = self.fresh_label("busdone");
         let arms: Vec<String> = bus_reactions
             .iter()
@@ -1657,7 +1665,7 @@ impl LlvmBackend {
         let grant = self.bus_grant_order();
         if !grant.is_empty() {
             let owner2 = self.fresh();
-            self.inst(&format!("{} = load i32, ptr @__bus_owner", owner2));
+            self.inst(&format!("{} = load volatile i32, ptr @__bus_owner", owner2));
             let free = self.fresh();
             self.inst(&format!("{} = icmp eq i32 {}, -1", free, owner2));
             let nogrant = self.fresh_label("nogrant");
@@ -1666,7 +1674,7 @@ impl LlvmBackend {
             self.label(&first);
             for (k, id) in grant.iter().enumerate() {
                 let w = self.fresh();
-                self.inst(&format!("{} = load i32, ptr @__bus_waiting_{}", w, id));
+                self.inst(&format!("{} = load volatile i32, ptr @__bus_waiting_{}", w, id));
                 let wnz = self.fresh();
                 self.inst(&format!("{} = icmp ne i32 {}, 0", wnz, w));
                 let do_g = self.fresh_label("dogrant");
@@ -1788,7 +1796,7 @@ impl LlvmBackend {
         ids.sort_unstable();
         for id in ids {
             let state = self.fresh();
-            self.inst(&format!("{} = load i32, ptr @__rf_{}_state", state, id));
+            self.inst(&format!("{} = load volatile i32, ptr @__rf_{}_state", state, id));
             let idle = self.fresh();
             self.inst(&format!("{} = icmp eq i32 {}, 0", idle, state));
             let disarm = self.fresh_label("disarm");
@@ -1796,11 +1804,11 @@ impl LlvmBackend {
             let cont = self.fresh_label("dlcont");
             self.inst(&format!("br i1 {}, label %{}, label %{}", idle, disarm, active));
             self.label(&disarm);
-            self.inst(&format!("store i32 0, ptr @__deadline_{}", id));
+            self.inst(&format!("store volatile i32 0, ptr @__deadline_{}", id));
             self.inst(&format!("br label %{}", cont));
             self.label(&active);
             let d = self.fresh();
-            self.inst(&format!("{} = load i32, ptr @__deadline_{}", d, id));
+            self.inst(&format!("{} = load volatile i32, ptr @__deadline_{}", d, id));
             let armed = self.fresh();
             self.inst(&format!("{} = icmp ne i32 {}, 0", armed, d));
             let tick = self.fresh_label("dltick");
@@ -1808,13 +1816,13 @@ impl LlvmBackend {
             self.label(&tick);
             let d1 = self.fresh();
             self.inst(&format!("{} = sub i32 {}, 1", d1, d));
-            self.inst(&format!("store i32 {}, ptr @__deadline_{}", d1, id));
+            self.inst(&format!("store volatile i32 {}, ptr @__deadline_{}", d1, id));
             let elapsed = self.fresh();
             self.inst(&format!("{} = icmp eq i32 {}, 0", elapsed, d1));
             let miss = self.fresh_label("dlmiss");
             self.inst(&format!("br i1 {}, label %{}, label %{}", elapsed, miss, cont));
             self.label(&miss);
-            self.inst("store i32 1, ptr @__deadline_missed ; `within` overrun → stop the feed");
+            self.inst("store volatile i32 1, ptr @__deadline_missed ; `within` overrun → stop the feed");
             self.inst(&format!("br label %{}", cont));
             self.label(&cont);
         }
@@ -1822,7 +1830,7 @@ impl LlvmBackend {
         // `within` budget down, then re-enter the dispatcher (resume / fault / wait).
         for id in await_ids {
             let aw = self.fresh();
-            self.inst(&format!("{} = load i32, ptr @__rf_{}_await", aw, id));
+            self.inst(&format!("{} = load volatile i32, ptr @__rf_{}_await", aw, id));
             let susp = self.fresh();
             self.inst(&format!("{} = icmp ne i32 {}, 0", susp, aw));
             let chk = self.fresh_label("awchk");
@@ -1831,7 +1839,7 @@ impl LlvmBackend {
             self.label(&chk);
             // Decrement the await deadline (saturating at 0), then re-enter.
             let d = self.fresh();
-            self.inst(&format!("{} = load i32, ptr @__rf_{}_await_deadline", d, id));
+            self.inst(&format!("{} = load volatile i32, ptr @__rf_{}_await_deadline", d, id));
             let nz = self.fresh();
             self.inst(&format!("{} = icmp ne i32 {}, 0", nz, d));
             let dec = self.fresh_label("awdec");
@@ -1840,7 +1848,7 @@ impl LlvmBackend {
             self.label(&dec);
             let d1 = self.fresh();
             self.inst(&format!("{} = sub i32 {}, 1", d1, d));
-            self.inst(&format!("store i32 {}, ptr @__rf_{}_await_deadline", d1, id));
+            self.inst(&format!("store volatile i32 {}, ptr @__rf_{}_await_deadline", d1, id));
             self.inst(&format!("br label %{}", run));
             self.label(&run);
             self.inst(&format!("call void @__react_{}_run()", id));

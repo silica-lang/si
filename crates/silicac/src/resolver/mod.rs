@@ -312,6 +312,26 @@ impl Resolver {
         self.errors.push(Diag::new(span, msg));
     }
 
+    /// Audit A15: user identifiers are emitted verbatim into C and LLVM IR —
+    /// a cell named `main` or `while` broke the build (or silently shadowed a
+    /// runtime symbol).  Reject C keywords, load-bearing runtime names, and
+    /// the compiler-reserved `__` prefix at declaration sites.
+    fn check_ident_hazard(&mut self, name: &str, span: Span) {
+        const C_KEYWORDS: &[&str] = &[
+            "auto", "break", "case", "char", "const", "continue", "default", "do",
+            "double", "else", "enum", "extern", "float", "for", "goto", "if",
+            "inline", "int", "long", "register", "restrict", "return", "short",
+            "signed", "sizeof", "static", "struct", "switch", "typedef", "union",
+            "unsigned", "void", "volatile", "while",
+        ];
+        const RUNTIME: &[&str] = &["main", "Reset_Handler", "HardFault_Handler"];
+        if name.starts_with("__") {
+            self.err(span, format!("identifier '{name}' uses the compiler-reserved '__' prefix (audit A15)"));
+        } else if C_KEYWORDS.contains(&name) || RUNTIME.contains(&name) {
+            self.err(span, format!("identifier '{name}' collides with a C keyword or runtime symbol (audit A15)"));
+        }
+    }
+
     pub fn resolve_module(mut self, module: &Module) -> Result<SirModule, Vec<ResolveError>> {
         // ── Pre-pass: collect type declarations ──
         for item in &module.items {
@@ -422,6 +442,22 @@ impl Resolver {
                     span,
                     format!("duplicate declaration of '{name}' in this program (audit A12)"),
                 ));
+            }
+            // Audit A15 (inline twin of check_ident_hazard — the closure can't
+            // borrow self): reserved / hazardous identifiers.
+            if name.starts_with("__") {
+                errs.push(Diag::new(span, format!("identifier '{name}' uses the compiler-reserved '__' prefix (audit A15)")));
+            } else if [
+                "auto", "break", "case", "char", "const", "continue", "default", "do",
+                "double", "else", "enum", "extern", "float", "for", "goto", "if",
+                "inline", "int", "long", "register", "restrict", "return", "short",
+                "signed", "sizeof", "static", "struct", "switch", "typedef", "union",
+                "unsigned", "void", "volatile", "while", "main", "Reset_Handler",
+                "HardFault_Handler",
+            ]
+            .contains(&name)
+            {
+                errs.push(Diag::new(span, format!("identifier '{name}' collides with a C keyword or runtime symbol (audit A15)")));
             }
         };
 
@@ -710,6 +746,7 @@ impl Resolver {
                 );
                 continue;
             }
+            self.check_ident_hazard(&inst.name.name, inst.span); // audit A15
             let id = self.devices.len();
             self.devices.push(SirDevice {
                 id,

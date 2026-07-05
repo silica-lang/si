@@ -205,6 +205,15 @@ throughout the document; every snippet is meant to parse under it.
 > with a looser ceiling can never lower the active mask mid-section); the BASEPRI byte encoding
 > is clamped and the resolver caps application priorities at 6 levels (0..=5; `0xE0` stays the
 > TIMER2 tick's) so ceilings can never alias by u8 overflow.
+>
+> **Backend hygiene (audit 2026-07-04 A15).** LLVM's ISR-shared scheduler state (`@__rf_*`,
+> `@__bus_owner`/`@__bus_waiting_*`, `@__deadline_*`) is `volatile` at all 41 access sites — it
+> was safe only while the IR went straight to `llc`; any `opt` pass could legally cache it.
+> Yielding frames' temp names are evicted from the var map after emission (a later reaction
+> reusing the same local name used to produce invalid IR).  Hazardous identifiers (C keywords,
+> `main`/handler symbols, the reserved `__` prefix) are rejected at declaration instead of being
+> pasted verbatim into C/IR.  The host C target declares reaction locals and includes `<stdio.h>`
+> under the same gate as the helper that needs it — host images now compile with plain `cc`.
 
 ### 3.2 A leaf device: `uart`
 

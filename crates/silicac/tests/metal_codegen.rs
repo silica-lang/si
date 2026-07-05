@@ -1049,3 +1049,20 @@ program app {
     let ipr_writes = src.matches("NVIC IPR IRQ6 (GPIOTE)").count();
     assert_eq!(ipr_writes, 1, "exactly one GPIOTE IPR write:\n{src}");
 }
+
+#[test]
+fn host_c_declares_reaction_locals_and_matching_includes() {
+    // Audit A15: the host target never declared reaction-local temps (a host
+    // `cc` build of any program with a reaction-local failed), and the
+    // __host_io_print helper was emitted under a wider gate than its
+    // `#include <stdio.h>` (a timer-only program didn't compile either).
+    let sir = compile(
+        r#"
+        board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+        program p { use board b as dev  cell n : u32 = 0  every 100ms { let x = n  n = x + 1 } }
+        "#,
+    );
+    let src = c::CBackend::with_target(Target::Host).emit(&sir);
+    assert!(src.contains("uint32_t x = 0;"), "host reaction-local declared:\n{src}");
+    assert!(src.contains("#include <stdio.h>"), "stdio include matches the helper gate:\n{src}");
+}
