@@ -59,7 +59,11 @@ const NVIC_IPR0: u64 = 0xE000_E400;
 /// mirroring `CBackend::basepri_byte`: 3 NVIC priority bits (top of the byte),
 /// level starting at 1 so a ceiling is never 0.
 fn basepri_byte(prio: u8, max_priority: u8) -> u8 {
-    ((max_priority - prio) + 1) << 5
+    // Audit A14: clamp — the shift overflowed u8 beyond 7 distinct levels
+    // (the resolver caps priorities at 5, i.e. 6 levels; 0xE0 stays the
+    // TIMER2 tick's).  Mirrors the C twin.
+    let level = (max_priority.saturating_sub(prio) + 1).min(7);
+    level << 5
 }
 
 /// True if an expression contains an overflow-trapping arithmetic op (§4.3) —
@@ -881,7 +885,12 @@ impl LlvmBackend {
                 let config = 1u64 | ((*pin as u64) << 8) | (port << 13) | (2u64 << 16);
                 self.m_store32(cfg, &config.to_string(), "GPIOTE CONFIG[ch]");
                 self.m_store32(GPIOTE_BASE + 0x304, &(1u64 << ch).to_string(), "GPIOTE INTENSET IN[ch]");
-                self.m_store8(NVIC_IPR0 + GPIOTE_IRQN as u64, *prio, "NVIC IPR GPIOTE");
+                let _ = prio; // shared-line max computed below (audit A14)
+            }
+            // Audit A14: ONE IPR write at the most urgent contender (lowest
+            // byte) — the in-loop write was last-write-wins on the shared line.
+            if let Some(ipr) = events.iter().map(|(_, _, _, p, _)| *p).min() {
+                self.m_store8(NVIC_IPR0 + GPIOTE_IRQN as u64, ipr, "NVIC IPR GPIOTE: most urgent contender (audit A14)");
             }
             self.m_store32(NVIC_ISER0, &(1u64 << GPIOTE_IRQN).to_string(), "NVIC ISER enable GPIOTE");
         }
@@ -2202,7 +2211,8 @@ impl LlvmBackend {
                     let bp = basepri_byte(*ceiling, self.max_priority);
                     let s = self.fresh();
                     self.inst(&format!("{} = call i32 asm sideeffect \"mrs $0, basepri\", \"=r\"()", s));
-                    self.inst(&format!("call void asm sideeffect \"msr basepri, $0\", \"r,~{{memory}}\"(i32 {})", bp));
+                    // Audit A14: conditional raise — never loosens an outer mask.
+                    self.inst(&format!("call void asm sideeffect \"msr basepri_max, $0\", \"r,~{{memory}}\"(i32 {})", bp));
                     self.m_asm("isb 0xf", "ceiling live before access (§5.5)");
                     Some(s)
                 } else {

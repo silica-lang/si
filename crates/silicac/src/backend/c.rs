@@ -115,7 +115,11 @@ impl CBackend {
     /// BASEPRI/NVIC byte (lower number = more urgent), starting at level 1 so a
     /// ceiling is never 0 (BASEPRI 0 disables masking).  §5.5.
     fn basepri_byte(&self, our_priority: u8) -> u8 {
-        let level = (self.max_priority - our_priority) + 1;
+        // Audit A14: the shift overflowed u8 beyond 7 distinct levels (debug
+        // panic / release wrap silently aliasing ceilings).  The resolver caps
+        // priorities at 5 (6 levels; 0xE0 stays the TIMER2 tick's), so clamp
+        // is belt-and-braces for hand-built SIR.
+        let level = (self.max_priority.saturating_sub(our_priority) + 1).min(7);
         level << Self::PRIO_SHIFT
     }
 
@@ -1283,7 +1287,10 @@ impl CBackend {
                     self.line(&format!("{{ /* critical-section: raise to ceiling {} (BASEPRI 0x{:02x}) */", ceiling, bp));
                     self.indent += 1;
                     self.line(&format!("uint32_t __bp_saved_{depth} = __get_BASEPRI();"));
-                    self.line(&format!("__set_BASEPRI(0x{:02x}U);", bp));
+                    // Audit A14: conditional raise — a structurally nested
+                    // critical with a looser inner ceiling must never LOWER
+                    // the active mask mid-section.
+                    self.line(&format!("__set_BASEPRI_MAX(0x{:02x}U);", bp));
                     // §5.5: an ISB after `MSR BASEPRI` so the raised priority is in
                     // effect before the protected access (a DMB orders memory but
                     // does not guarantee the new mask is live for the next
@@ -2420,7 +2427,17 @@ impl CBackend {
                 let config = 1u64 | ((*pin as u64) << 8) | (port << 13) | (2u64 << 16);
                 self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 0x{:x}UL; /* GPIOTE CONFIG[{}] */", cfg, config, ch));
                 self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 0x{:x}UL; /* GPIOTE INTENSET IN[{}] */", intenset, 1u64 << ch, ch));
-                self.line(&format!("*(volatile uint8_t *)0x{:08x}UL = 0x{:02x}U; /* NVIC IPR IRQ{} priority */", 0xE000_E400u64 + GPIOTE_IRQN as u64, prio, GPIOTE_IRQN));
+                let _ = prio; // per-event priorities feed the shared-line max below (audit A14)
+            }
+            // Audit A14: ONE IPR write at the most urgent contender (lowest
+            // byte).  The per-event write in the loop was last-write-wins on
+            // the single shared GPIOTE line — declaring a high-priority button
+            // after a low-priority one silently demoted the whole line.
+            if let Some(ipr) = events.iter().map(|(_, _, _, p, _)| *p).min() {
+                self.line(&format!(
+                    "*(volatile uint8_t *)0x{:08x}UL = 0x{:02x}U; /* NVIC IPR IRQ{} (GPIOTE): most urgent contender (audit A14) */",
+                    0xE000_E400u64 + GPIOTE_IRQN as u64, ipr, GPIOTE_IRQN
+                ));
             }
             self.line(&format!("*(volatile uint32_t *)0xE000E100UL = 0x{:x}UL; /* NVIC ISER0: enable GPIOTE */", 1u64 << GPIOTE_IRQN));
             self.emit_newline();
