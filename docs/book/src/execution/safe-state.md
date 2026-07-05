@@ -70,7 +70,15 @@ only on a clean return to the idle/dispatch point.
 
 ```si
 board rig {
-  // ...
+  soc s {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks { sysclk : clock_source = 64MHz }
+  }
+  i2c0 : i2c_controller at 0x4000_3000 { needs { clock = soc.sysclk } }
+  env  : bme280 { needs { bus = i2c0 } }
   wdt0 : wdt at 0x4001_0000 { config { timeout = 100ms } }
 }
 
@@ -78,7 +86,7 @@ program app {
   use board rig as r
   let sensor = r.env
 
-  every 1000ms {
+  every 1000ms on fault skip {
     let t = sensor.read_temp()?   // if the bus wedges here, the watchdog saves us
   }
 }

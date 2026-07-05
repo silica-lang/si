@@ -772,9 +772,13 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       arm-gcc/llvm/mono + portable Renode, core gates on BOTH backends (self-SKIPs
       defeated by installing everything). CI commands verified locally (52 green
       files, 9/9 smoke); nightly validates on first scheduled run.
-- [ ] C2 Spec-snippet gating: extract fenced `si` blocks from DESIGN.md + book and
-      compile them in a test; reconcile fault-arm syntax (`fault f if … ->` vs
-      implemented `fault nak => {}`); mark deliberate sketches `(design sketch)`.
+- [x] C2 Spec-snippet gating — PR #132. tests/spec_snippets.rs compiles every fenced
+      si block in DESIGN.md + the book (lex all / parse item-shaped / resolve
+      board+program blocks; ```si-sketch excluded); found 16 drifted snippets → 0:
+      fault arms → shipped `ok v =>`/`fault code =>` syntax, `as board` keyword
+      shadow → nucleo, safe-state board completed; uart/interface-i2c/bme280/
+      overlay-extend retagged si-sketch with captions naming the unimplemented
+      constructs + shipped equivalents. In CI via C1.
 - [ ] C3 Real controller bodies (H9, the honest keystone; deps: B1, B6) `[metal]`:
       author `i2c_controller.read_reg`/`write_reg` in Silica, delete name-convention
       lowering, validate against Renode's **real nRF52840 TWIM** model.

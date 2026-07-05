@@ -32,14 +32,14 @@ op read_temp() when ready -> fixed<16,16> or fault yields {
 
 ### Faults are opaque
 
-There is **one** `fault` type, with a queryable `code` inside — not a typed error
-zoo:
+There is **one** `fault` type, with a `code` inside — dispatched by a `match` arm
+per declared code, not a typed error zoo:
 
 ```si
 match usart2.write(b) {
-  ok                -> { }
-  fault f if f.code == timeout -> retry_later()
-  fault f           -> escalate(f)
+  ok            => { }                            // success (bind a result with `ok v =>`)
+  fault timeout => { retries = retries + 1 }      // one arm per *declared* code
+  _             => { }                            // catch-all for the remaining codes
 }
 ```
 
