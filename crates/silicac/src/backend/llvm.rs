@@ -328,7 +328,10 @@ impl LlvmBackend {
             let signed = sir_signed(&v.ty);
             self.vars.insert(v.name.clone(), (bits, signed, true));
             self.cells.insert(v.name.clone());
-            let init = const_init(&v.init);
+            // Audit A11: mask the raw init to the global's width — a folded
+            // negative literal is 64-bit two's complement, and e.g.
+            // `global i32 18446744073709551615` is invalid IR.
+            let init = const_init_at(&v.init, bits);
             self.globals
                 .push_str(&format!("@{} = global i{} {}\n", v.name, bits, init));
         }
@@ -2505,6 +2508,7 @@ impl LlvmBackend {
                 }
             }
             SirExpr::Arith { width, .. } => *width as u32,
+            SirExpr::Cmp { .. } => 1,
             SirExpr::Cast { to_width, .. } => *to_width as u32,
             SirExpr::RegLoad { width, .. } => *width as u32,
             SirExpr::Now => 64,
@@ -3035,6 +3039,28 @@ impl LlvmBackend {
                 self.convert(&t, 1, want, false)
             }
             SirExpr::BinOp(op, l, r) => self.emit_binop(*op, l, r, want),
+            // Audit A11: width/signedness-aware ordered comparison — emit both
+            // operands at the declared width (sign-extending signed loads via
+            // `convert`) and compare with the signed/unsigned predicate.
+            SirExpr::Cmp { op, width, signed, lhs, rhs } => {
+                let w = (*width as u32).max(1);
+                let lo = self.emit_expr_signed(lhs, w, *signed);
+                let ro = self.emit_expr_signed(rhs, w, *signed);
+                let pred = match (op, signed) {
+                    (SirBinOp::Lt, true) => "slt",
+                    (SirBinOp::Le, true) => "sle",
+                    (SirBinOp::Gt, true) => "sgt",
+                    (SirBinOp::Ge, true) => "sge",
+                    (SirBinOp::Lt, false) => "ult",
+                    (SirBinOp::Le, false) => "ule",
+                    (SirBinOp::Gt, false) => "ugt",
+                    (SirBinOp::Ge, false) => "uge",
+                    _ => "slt",
+                };
+                let t = self.fresh();
+                self.inst(&format!("{} = icmp {} i{} {}, {}", t, pred, w, lo, ro));
+                self.convert(&t, 1, want, false)
+            }
             SirExpr::Arith { op, mode, width, signed, lhs, rhs } => {
                 let res = self.emit_arith(*op, *mode, *width as u32, *signed, lhs, rhs);
                 self.convert(&res, *width as u32, want, *signed)
@@ -3211,6 +3237,19 @@ impl LlvmBackend {
                 "0".into()
             }
         }
+    }
+
+    /// Audit A11: an operand for a width-exact comparison — emit at 64 bits,
+    /// then truncate to the comparison width (two's-complement truncation is
+    /// sign-correct for both domains).
+    fn emit_expr_signed(&mut self, e: &SirExpr, w: u32, _signed: bool) -> String {
+        let v = self.emit_expr(e, 64);
+        if w >= 64 {
+            return v;
+        }
+        let t = self.fresh();
+        self.inst(&format!("{} = trunc i64 {} to i{}", t, v, w));
+        t
     }
 
     fn emit_binop(&mut self, op: SirBinOp, l: &SirExpr, r: &SirExpr, want: u32) -> String {
@@ -3509,11 +3548,18 @@ impl LlvmBackend {
 
 /// Const-evaluate a `SirVar` initializer to an LLVM constant operand.
 fn const_init(e: &SirExpr) -> String {
+    const_init_at(e, 64)
+}
+
+/// Audit A11: a constant initializer masked to the global's width (an iN
+/// global cannot carry a wider literal — negative folds are 64-bit raw).
+fn const_init_at(e: &SirExpr, bits: u32) -> String {
+    let mask = |n: u64| if bits >= 64 { n } else { n & ((1u64 << bits) - 1) };
     match e {
-        SirExpr::U64(n) => format!("{}", n),
+        SirExpr::U64(n) => format!("{}", mask(*n)),
         SirExpr::Bool(b) => (if *b { "1" } else { "0" }).into(),
         // A float cell stores the IEEE bit pattern in its iN slot (P6-8).
-        SirExpr::FloatLit { bits, .. } => format!("{}", bits),
+        SirExpr::FloatLit { bits: fb, .. } => format!("{}", mask(*fb)),
         _ => "0".into(),
     }
 }
@@ -3553,6 +3599,7 @@ fn expr_kind(e: &SirExpr) -> &'static str {
         SirExpr::Load(_) => "Load",
         SirExpr::RegLoad { .. } => "RegLoad",
         SirExpr::Not(_) => "Not",
+        SirExpr::Cmp { .. } => "Cmp",
         SirExpr::BinOp(..) => "BinOp",
         SirExpr::Arith { .. } => "Arith",
         SirExpr::Now => "Now",

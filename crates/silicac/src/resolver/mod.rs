@@ -1567,6 +1567,25 @@ impl Resolver {
                 _ => {} // add/sub/rem/compare → raw path below
             }
         }
+        // Audit A11: ordered comparisons on signed operands (incl. signed
+        // fixed-point at its storage width) carry width+sign so every consumer
+        // compares identically.  Equality is sign-agnostic; unsigned ordered
+        // compares keep the raw BinOp path unchanged.
+        if matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) {
+            let cmp_ty = [self.expr_sirtype(lhs, scope), self.expr_sirtype(rhs, scope)]
+                .into_iter()
+                .find_map(|t| t.scalar_bits_signed().filter(|&(_, sg)| sg));
+            let ctx_signed = self.arith_signed.then_some((self.arith_width as u32, true));
+            if let Some((bits, _)) = cmp_ty.or(ctx_signed) {
+                return SirExpr::Cmp {
+                    op: ast_binop_to_sir(op),
+                    width: bits.min(64) as u8,
+                    signed: true,
+                    lhs: Box::new(l),
+                    rhs: Box::new(r),
+                };
+            }
+        }
         self.make_binop(op, l, r)
     }
 
@@ -2275,6 +2294,30 @@ impl Resolver {
                 self.make_binop_typed(*op, l, r, lhs, rhs, scope)
             }
             ExprKind::Not(inner) => SirExpr::Not(Box::new(self.lower_expr_emit(inner, scope, vars, out))),
+            ExprKind::Neg(inner) => {
+                // Audit A11: fold a literal to its two's complement (64-bit,
+                // sign-extended — consumers mask to width); a runtime operand
+                // lowers to `0 - x` in the arithmetic context, so `-x` traps
+                // on `INT_MIN` by default (§4.3/SIL-004).
+                if let ExprKind::IntLit(n) = inner.kind {
+                    // Fold at the arithmetic-context width: consumers store
+                    // width-masked raw (the sim's value domain), so -5 in an
+                    // s32 context is 0xFFFFFFFB, not 64-bit-extended.
+                    let w = self.arith_width.clamp(1, 64) as u32;
+                    let raw = (n as i64).wrapping_neg() as u64;
+                    let masked = if w >= 64 { raw } else { raw & ((1u64 << w) - 1) };
+                    return SirExpr::U64(masked);
+                }
+                let v = self.lower_expr_emit(inner, scope, vars, out);
+                SirExpr::Arith {
+                    op: SirArithOp::Sub,
+                    mode: OverflowMode::Trap,
+                    width: self.arith_width,
+                    signed: true,
+                    lhs: Box::new(SirExpr::U64(0)),
+                    rhs: Box::new(v),
+                }
+            }
             ExprKind::Cast(inner, ty) => {
                 let from = self.expr_sirtype(inner, scope);
                 let v = self.lower_expr_emit(inner, scope, vars, out);
@@ -2754,6 +2797,28 @@ impl Resolver {
     fn lower_expr(&mut self, expr: &Expr, scope: &Scope) -> SirExpr {
         match &expr.kind {
             ExprKind::BoolLit(b) => SirExpr::Bool(*b),
+            // Audit A11: unary minus — literal folds to two's complement; a
+            // runtime operand lowers to `0 - x` in the arithmetic context.
+            ExprKind::Neg(inner) => {
+                if let ExprKind::IntLit(n) = inner.kind {
+                    // Fold at the arithmetic-context width: consumers store
+                    // width-masked raw (the sim's value domain), so -5 in an
+                    // s32 context is 0xFFFFFFFB, not 64-bit-extended.
+                    let w = self.arith_width.clamp(1, 64) as u32;
+                    let raw = (n as i64).wrapping_neg() as u64;
+                    let masked = if w >= 64 { raw } else { raw & ((1u64 << w) - 1) };
+                    return SirExpr::U64(masked);
+                }
+                let v = self.lower_expr(inner, scope);
+                SirExpr::Arith {
+                    op: SirArithOp::Sub,
+                    mode: OverflowMode::Trap,
+                    width: self.arith_width,
+                    signed: true,
+                    lhs: Box::new(SirExpr::U64(0)),
+                    rhs: Box::new(v),
+                }
+            }
             // In a float context an integer literal is a float (P6-8); a duration
             // literal is always ns (u64).
             ExprKind::IntLit(n) => match self.arith_float {

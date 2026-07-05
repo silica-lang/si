@@ -676,10 +676,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       bit/field ≤ 63, IRQ ≤ 495, alt_fn ≤ 15, retry/inject u32, fixed<I,F> each ≤ 63 +
       I+F ∈ 1..=64; resolver bounds pin indices by port register width. +5 adversarial
       regressions (both verified repros: bit[264]→bit8, pin(261)→bit5). Front-end only.
-- [ ] A11 Signed correctness (H10/M6): prefix `-` folded into literals; signed
-      lower-bound range checks (`typeck.rs:296`); signed comparisons threaded to sim
-      (`sim/mod.rs:1158`) + LLVM predicates (`llvm.rs:2927`) or resolver-rejected; sim
-      cast sign-extension.
+- [x] A11 Signed correctness (H10/M6) — PR #116. Unary minus (literal folds at ctx
+      width; runtime = 0-x trap-by-default so -INT_MIN traps); signed lower-bound +
+      negate-unsigned diagnostics; new SirExpr::Cmp{op,width,signed} → C casts, LLVM
+      icmp slt, sim mask+sign-extend i64 (the t<0 three-way divergence closed); sim
+      signed casts sign-extend; C/-LLVM init emission fixed (LLVM's was invalid IR).
+      +6 tests/signed.rs +1 canary; NEW harness/signed_cmp.sh **Renode PASS** C+llvm.
 - [ ] A12 Duplicate-definition diagnostics (H12): cells/lets/devices/boards/interfaces/
       ops (`mod.rs:135,305`); key vars by unique id (kills the u8/u32 trap-width repro).
 - [ ] A13 Shared-register RMW protection (H4) `[metal]`: device register file as

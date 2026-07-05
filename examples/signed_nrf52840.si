@@ -1,0 +1,42 @@
+// Signed correctness end-to-end (audit 2026-07-04 A11, §4.3).
+//
+// Before A11 this program was unwritable (`-1` was a parse error) and, had it
+// been, `t < 0` was a THREE-WAY divergence: the C backend compared at native
+// signed C types (true), while the sim and the LLVM backend compared raw /
+// unsigned (false).  Now `-` folds to two's complement, and ordered compares
+// on signed operands carry width+sign so all three consumers agree:
+// the first tick sees t = -1 < 0 (neg_seen), the rest see 0,1,2 (pos_seen).
+//
+//   silicac --sim examples/signed_nrf52840.si
+//   RENODE=… ./harness/signed_cmp.sh              # C backend
+//   RENODE=… BUILD=llvm ./harness/signed_cmp.sh   # LLVM backend
+
+board nrf52840_dk {
+  soc nrf52840 {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks { sysclk : clock_source = 64MHz }
+  }
+}
+
+program app {
+  use board nrf52840_dk as dev
+
+  cell t        : s32 = -1
+  cell neg_seen : u32 = 0
+  cell pos_seen : u32 = 0
+
+  every 100ms {
+    match t < 0 {
+      true => { neg_seen = neg_seen + 1 }
+      _    => { pos_seen = pos_seen + 1 }
+    }
+    t = t + 1
+  }
+}
+
+sim app_sim for app {
+  run until 450ms        // ticks at 100..400ms → neg_seen = 1, pos_seen = 3
+}

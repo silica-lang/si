@@ -1805,6 +1805,18 @@ impl Parser {
     }
 
     fn parse_unary_inner(&mut self) -> Result<Expr, ParseError> {
+        if self.peek() == Some(&Token::Minus) {
+            // Audit A11: prefix minus — signed types were unusable (`-5` was
+            // a parse error, so a negative constant could not be written).
+            let start = self.current_span().start;
+            self.advance();
+            let operand = self.parse_unary()?;
+            let end = operand.span.end;
+            return Ok(Expr {
+                kind: ExprKind::Neg(Box::new(operand)),
+                span: Span::new(start, end),
+            });
+        }
         let start = self.current_span().start;
         if self.peek() == Some(&Token::KwNot) {
             self.advance();

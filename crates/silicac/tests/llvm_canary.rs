@@ -1604,3 +1604,34 @@ fn metal_escalate_disposition_enters_safe_state_kind6() {
     );
     assert_no_c_isms(&ll);
 }
+
+#[test]
+fn metal_signed_compares_use_signed_predicates() {
+    // Audit A11: `<` on signed operands must be `icmp slt` at the declared
+    // width (it was `icmp ult` on raw values — diverging from the C backend).
+    let mut m = module(
+        vec![
+            SirVar { name: "t".into(), ty: SirType::S32, init: SirExpr::U64((-1i64) as u64), is_cell: true },
+            cell("hit", SirType::U32, 0),
+        ],
+        vec![],
+    );
+    let mut rx = reaction(vec![SirStmt::If {
+        cond: SirExpr::Cmp {
+            op: SirBinOp::Lt,
+            width: 32,
+            signed: true,
+            lhs: Box::new(SirExpr::Load("t".into())),
+            rhs: Box::new(SirExpr::U64(0)),
+        },
+        then: vec![SirStmt::Assign { target: SirPlace::Var("hit".into()), value: SirExpr::U64(1) }],
+    }]);
+    rx.id = 1;
+    rx.trigger = SirTrigger::EveryNs(100_000_000);
+    m.reactions.push(rx);
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    assert!(ll.contains("icmp slt i32"), "signed predicate at width:\n{}", ll);
+    // The folded-negative init is masked to the global's width (valid IR).
+    assert!(ll.contains("@t = global i32 4294967295"), "masked init:\n{}", ll);
+    assert_no_c_isms(&ll);
+}

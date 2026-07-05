@@ -309,7 +309,23 @@ impl CBackend {
                 continue;
             }
             let c_ty = var.ty.c_type();
-            let c_init = expr_to_c_literal(&var.init);
+            // Audit A11: a signed cell's folded-negative init (64-bit raw two's
+            // complement) prints as its signed decimal at the declared width —
+            // `int32_t t = -1;`, not an overflowing u64 literal.
+            let c_init = match (var.ty.scalar_bits_signed(), &var.init) {
+                (Some((w, true)), SirExpr::U64(n)) => {
+                    let masked = if w >= 64 { *n } else { *n & ((1u64 << w) - 1) };
+                    let v = if w >= 64 {
+                        masked as i64
+                    } else if (masked >> (w - 1)) & 1 == 1 {
+                        (masked | !((1u64 << w) - 1)) as i64
+                    } else {
+                        masked as i64
+                    };
+                    format!("{v}")
+                }
+                _ => expr_to_c_literal(&var.init),
+            };
             let comment = if var.is_cell { " /* cell */" } else { "" };
             let decl = format!("{} {} {} = {};{}", qualifier, c_ty, var.name, c_init, comment);
             self.line(&decl);
@@ -1631,6 +1647,29 @@ impl CBackend {
         match expr {
             SirExpr::Bool(b) => if *b { "1U".into() } else { "0U".into() },
             SirExpr::U64(n) => format!("{}ULL", n),
+            // Audit A11: width/signedness-carrying ordered comparison — cast
+            // both raw operands to the exact C type so `<` compares signed at
+            // the declared width regardless of how the operand is stored.
+            SirExpr::Cmp { op, width, signed, lhs, rhs } => {
+                let cty = match (width, signed) {
+                    (0..=8, true) => "int8_t",
+                    (9..=16, true) => "int16_t",
+                    (17..=32, true) => "int32_t",
+                    (_, true) => "int64_t",
+                    (0..=8, false) => "uint8_t",
+                    (9..=16, false) => "uint16_t",
+                    (17..=32, false) => "uint32_t",
+                    (_, false) => "uint64_t",
+                };
+                let cop = match op {
+                    SirBinOp::Lt => "<",
+                    SirBinOp::Le => "<=",
+                    SirBinOp::Gt => ">",
+                    SirBinOp::Ge => ">=",
+                    _ => "<", // resolver only emits ordered compares
+                };
+                format!("((({cty})({})) {cop} (({cty})({})))", self.emit_expr(lhs), self.emit_expr(rhs))
+            }
             // Float (§4.3, P6-8): a literal as a typed C constant (round-trips via
             // Rust's shortest-exact formatting), arithmetic as plain C float ops.
             SirExpr::FloatLit { bits, width } => {
