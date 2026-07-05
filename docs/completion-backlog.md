@@ -661,8 +661,11 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       post-wrap-pre-tick window — **Renode PASS** C + llvm, and verified
       discriminating (pre-fix compiler fails with mono_bad=1). now_uptime,
       instant_frame, deadline_reset re-PASS.
-- [ ] A8 `escalate` reaches Layer 3 (H5): latched fault record + drive-safe path instead
-      of silent continue (`sim/mod.rs:831-838`, `c.rs:704-706`); docs updated.
+- [x] A8 `escalate` reaches Layer 3 (H5) — PR #113. Escalate + retry-exhaustion funnel
+      through `__enter_safe_state` (kind 6) on sim/C/LLVM: safe drive, .noinit latch,
+      declared policy. Was behaviorally `skip` (sim traced-and-continued; metal
+      bare-returned, no trace). +3 tests, examples/escalate.si; Renode regression
+      (metal_vs_sim, bus_parity, fault_match, safe_policy) PASS; DESIGN §4.4 updated.
 - [ ] A9 Front-end robustness (H10): checked mul/pow in duration/freq/fixed literal
       lexing (`lexer.rs:130,317,339`); parser depth limit (~256); EOF/zero-width span
       fixes; cargo-fuzz target over lex→parse→resolve.

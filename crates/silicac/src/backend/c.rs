@@ -741,7 +741,8 @@ impl CBackend {
                     "if ({f}.__retry < {max}U) {{ {f}.__retry++; {f}.__faulted = 0U; goto __seg_{n}_0; }}",
                     f = frame, max = max, n = n
                 ));
-                self.line(&format!("{}.__state = 0U; return; /* retries exhausted → escalate */", frame));
+                self.line("__enter_safe_state(6U, 0U, 0U, 0U); /* retries exhausted → Layer 3 (audit A8) */");
+                let _ = frame;
             }
             SirDisposition::Skip => {
                 self.line(&format!("{}.__state = 0U; return; /* skip: drop this activation */", frame))
@@ -750,7 +751,9 @@ impl CBackend {
                 self.line("__enter_safe_state(4U, 0U, 0U, 0U); /* safe disposition (§5.6, audit A6) */");
             }
             SirDisposition::Escalate => {
-                self.line(&format!("{}.__state = 0U; return; /* escalate → Layer-3 */", frame))
+                // Audit A8: escalate now actually reaches Layer 3 (was a frame
+                // reset + return — behaviorally `skip`, without even a trace).
+                self.line("__enter_safe_state(6U, 0U, 0U, 0U); /* escalate → Layer 3 (§4.4, audit A8) */");
             }
         }
     }
@@ -971,13 +974,17 @@ impl CBackend {
         match disp {
             SirDisposition::Retry { max } => {
                 self.line(&format!("if (__retry < {}U) continue; /* retry */", max));
-                self.line("return; /* retries exhausted → escalate */");
+                self.line("__enter_safe_state(6U, 0U, 0U, 0U); /* retries exhausted → Layer 3 (audit A8) */");
             }
             SirDisposition::Skip => self.line("return; /* skip: drop this activation */"),
             SirDisposition::Safe => {
                 self.line("__enter_safe_state(4U, 0U, 0U, 0U); /* safe disposition (§5.6, audit A6) */");
             }
-            SirDisposition::Escalate => self.line("return; /* escalate → Layer-3 */"),
+            SirDisposition::Escalate => {
+                // Audit A8: escalate now actually reaches Layer 3 — it was a
+                // bare `return`, behaviorally identical to `skip` and silent.
+                self.line("__enter_safe_state(6U, 0U, 0U, 0U); /* escalate → Layer 3 (§4.4, audit A8) */");
+            }
         }
     }
 
@@ -1044,7 +1051,8 @@ impl CBackend {
     /// fault path funnels through: latch the fault in `.noinit` (survives
     /// reset), drive devices safe, then apply the declared post-safe policy.
     /// Kinds: 1 = HardFault (Layer 3), 2 = typestate guard, 3 = overflow trap,
-    /// 4 = `safe` disposition, 5 = event-overflow `fault` policy.
+    /// 4 = `safe` disposition, 5 = event-overflow `fault` policy, 6 = escalated
+    /// Layer-2 fault (the default disposition, audit A8).
     fn emit_enter_safe_state(&mut self, module: &SirModule) {
         self.line("/* §5.6 fault latch (audit A6): .noinit survives reset; magic marks validity */");
         for f in ["magic", "kind", "pc", "addr", "site"] {

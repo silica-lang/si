@@ -658,13 +658,18 @@ impl LlvmBackend {
                     self.inst(&format!("store i32 {}, ptr %__retry", r1));
                     self.inst(&format!("br label %{}", loop_l));
                     self.label(&giveup);
-                    self.inst("ret void ; retries exhausted → escalate");
+                    // Audit A8: exhausted retries escalate → Layer 3.
+                    self.emit_drive_safe_and_halt(6, "retries exhausted → Layer 3 (audit A8)");
                 } else {
                     self.inst("ret void");
                 }
             }
-            SirDisposition::Skip | SirDisposition::Escalate => {
-                self.inst("ret void ; skip/escalate this activation");
+            SirDisposition::Skip => {
+                self.inst("ret void ; skip this activation");
+            }
+            SirDisposition::Escalate => {
+                // Audit A8: escalate reaches Layer 3 (was a bare ret = skip).
+                self.emit_drive_safe_and_halt(6, "escalate → Layer 3 (§4.4, audit A8)");
             }
             SirDisposition::Safe => {
                 self.emit_drive_safe_and_halt(4, "poll/await fault → safe (§5.6)");
@@ -1593,12 +1598,16 @@ impl LlvmBackend {
                 self.inst(&format!("store i32 0, ptr @{}faulted", prefix));
                 self.inst(&format!("br label %{}", seg0));
                 self.label(&exhaust);
+                // Audit A8: exhausted retries escalate → Layer 3.
+                self.emit_drive_safe_and_halt(6, "retries exhausted → Layer 3 (audit A8)");
+            }
+            SirDisposition::Skip => {
                 self.inst(&format!("store i32 0, ptr @{}state", prefix));
                 self.inst("ret void");
             }
-            SirDisposition::Skip | SirDisposition::Escalate => {
-                self.inst(&format!("store i32 0, ptr @{}state", prefix));
-                self.inst("ret void");
+            SirDisposition::Escalate => {
+                // Audit A8: escalate reaches Layer 3 (was frame reset + ret).
+                self.emit_drive_safe_and_halt(6, "escalate → Layer 3 (§4.4, audit A8)");
             }
             SirDisposition::Safe => {
                 // Drive every device to its safe state, then hold (P5-2).

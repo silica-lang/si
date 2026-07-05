@@ -932,7 +932,7 @@ fn metal_poll_lowers_to_a_bounded_spin_with_fault_disposition() {
     assert!(ll.contains("icmp ugt i32"), "no bound check:\n{}", ll);
     assert!(ll.contains("store i8 1, ptr %__faulted"), "bound elapse must set faulted:\n{}", ll);
     // Skip disposition: the timeout returns without doing the post-poll work.
-    assert!(ll.contains("ret void ; skip/escalate this activation"), "no skip disposition:\n{}", ll);
+    assert!(ll.contains("ret void ; skip this activation"), "no skip disposition:\n{}", ll);
     // A busy-wait does NOT yield: no wfi in the poll reaction function itself.
     let from = ll.find("define void @__reaction_1()").unwrap();
     let react = &ll[from..from + ll[from..].find("\n}").unwrap()];
@@ -1575,5 +1575,32 @@ fn metal_now_fn_is_a_seqlock_with_wrap_inference() {
     assert!(ll.contains("br i1 %same, label %infer, label %retry ; seqlock (audit A7)"), "seqlock retry:\n{}", ll);
     assert!(ll.contains("%wrapped = icmp ult i32 %lo, %last"), "wrap inference:\n{}", ll);
     assert!(ll.contains("%hiadj = select i1 %wrapped"), "adjusted high word:\n{}", ll);
+    assert_no_c_isms(&ll);
+}
+
+#[test]
+fn metal_escalate_disposition_enters_safe_state_kind6() {
+    // Audit A8 — LLVM mirror: escalate (the default disposition) funnels
+    // through @__enter_safe_state with kind 6 instead of a bare ret.
+    let mut m = module(vec![cell("n", SirType::U32, 0)], vec![]);
+    let mut rx = reaction(vec![SirStmt::Poll {
+        cond: SirExpr::BinOp(
+            SirBinOp::EqEq,
+            Box::new(SirExpr::Load("n".into())),
+            Box::new(SirExpr::U64(999_999)),
+        ),
+        fault_code: "timeout".into(),
+        within_ns: 10_000,
+    }]);
+    rx.id = 1;
+    rx.trigger = SirTrigger::EveryNs(100_000_000);
+    rx.disposition = SirDisposition::Escalate;
+    m.reactions.push(rx);
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    assert!(
+        ll.contains("call void @__enter_safe_state(i32 6, i32 0, i32 0, i32 0) ; escalate → Layer 3 (§4.4, audit A8)"),
+        "escalate must reach Layer 3:\n{}",
+        ll
+    );
     assert_no_c_isms(&ll);
 }
