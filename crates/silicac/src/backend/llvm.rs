@@ -845,6 +845,23 @@ impl LlvmBackend {
             self.m_store32(NVIC_ISER0, &(1u64 << GPIOTE_IRQN).to_string(), "NVIC ISER enable GPIOTE");
         }
 
+        // Bus completion IRQ priority (§5.5, audit 2026-07-04 A5): resume at the
+        // max yielding reaction's level so cell critical sections still mask the
+        // right interrupts.  This write was missing — an unprogrammed IPR
+        // defaults to priority 0, architecturally unmaskable by any BASEPRI, so
+        // a bus completion could resume a yielding segment *inside* another
+        // reaction's critical section.  Mirrors the C backend; the IRQ itself is
+        // enabled per-transaction by the kick, not here.
+        let bus_yield_prio = module.reactions.iter().filter(|r| r.yields).map(|r| r.priority).max();
+        if let Some(prio) = bus_yield_prio {
+            let max_p = module.reactions.iter().map(|r| r.priority).max().unwrap_or(0);
+            self.m_store8(
+                NVIC_IPR0 + BUS_IRQN as u64,
+                basepri_byte(prio, max_p),
+                "NVIC IPR bus completion (audit A5)",
+            );
+        }
+
         // Configure + start the system watchdog over its declared CR/RLR/KR
         // (§5.6, P5-4): reload = the timeout (ms), CR.start begins it, a KR write
         // feeds it.  Mirrors the C startup.
