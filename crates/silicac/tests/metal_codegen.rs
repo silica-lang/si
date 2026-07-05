@@ -403,7 +403,7 @@ fn barriers_are_arm_conformant() {
 
     assert!(src.contains("#define __ISB()"), "ISB macro defined:\n{src}");
     // The priority-ceiling raise is followed by an ISB (not a DMB).
-    let raise = src.find("__set_BASEPRI(0x20U)").expect("BASEPRI raise");
+    let raise = src.find("__set_BASEPRI_MAX(0x20U)").expect("BASEPRI raise");
     let isb = src[raise..].find("__ISB();").expect("ISB after raise");
     let dmb = src[raise..].find("__DMB();").unwrap_or(usize::MAX);
     assert!(isb < dmb, "ISB must immediately follow the BASEPRI raise:\n{}", &src[raise..raise + 120]);
@@ -422,11 +422,11 @@ fn shared_cell_critical_lowers_to_basepri_ceiling() {
 
     assert!(src.contains("#define __set_BASEPRI"));
     assert!(src.contains("__bp_saved_0 = __get_BASEPRI()"), "save BASEPRI");
-    assert!(src.contains("__set_BASEPRI(0x20U)"), "raise to ceiling (button prio)");
+    assert!(src.contains("__set_BASEPRI_MAX(0x20U)"), "raise to ceiling (button prio; conditional, audit A14)");
     assert!(src.contains("__set_BASEPRI(__bp_saved_0)"), "restore BASEPRI");
     // Distinct interrupt priorities so the ceiling is meaningful: GPIOTE (button)
     // more urgent (0x20) than TIMER1 (the `every` timer, 0x40).
-    assert!(src.contains("0x20U; /* NVIC IPR IRQ6 priority */"));
+    assert!(src.contains("0x20U; /* NVIC IPR IRQ6 (GPIOTE): most urgent contender (audit A14) */"));
     assert!(src.contains("0x40U; /* NVIC IPR IRQ9 (TIMER1) priority */"));
 }
 
@@ -1018,4 +1018,34 @@ fn escalate_disposition_enters_safe_state_kind6() {
         "escalate must reach Layer 3:\n{src}"
     );
     assert!(!src.contains("return; /* escalate → Layer-3 */"), "old bare-return escalate gone:\n{src}");
+}
+
+#[test]
+fn gpiote_ipr_is_written_once_at_the_most_urgent_contender() {
+    // Audit A14: the per-event IPR write inside the channel loop was
+    // last-write-wins on the single shared GPIOTE line.  One write, at the
+    // most urgent contender's byte (all events derive prio 2 today — the
+    // hazard arms when E2 lands user priorities).
+    let sir = compile(
+        r#"
+board nucleo {
+  soc s { memory { flash : region at 0x0 size 512K   sram : region at 0x2000_0000 size 96K } clocks { sysclk : clock_source = 84MHz } }
+  gpio_c : gpio at 0x4002_0800 { needs { clock = soc.sysclk } }
+  b1 : gpio.pin = gpio_c.pin(12) as input pulling up
+  b2 : gpio.pin = gpio_c.pin(13) as input pulling up
+}
+program app {
+  use board nucleo as b
+  let x = b.b1
+  let y = b.b2
+  cell n : u32 = 0
+  cell m : u32 = 0
+  on x.falling { n = n + 1 }
+  on y.falling { m = m + 1 }
+}
+"#,
+    );
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
+    let ipr_writes = src.matches("NVIC IPR IRQ6 (GPIOTE)").count();
+    assert_eq!(ipr_writes, 1, "exactly one GPIOTE IPR write:\n{src}");
 }

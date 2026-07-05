@@ -197,6 +197,14 @@ throughout the document; every snippet is meant to parse under it.
 > wraps in a priority-ceiling critical at the storers' max priority; single-owner ports stay
 > proven section-free, and `atomic {}` blocks take the register ceiling too.  (The generated
 > runtime typestate cell was already an ordinary `is_cell` var — now verified in-graph by test.)
+>
+> **NVIC/priority hardening (audit 2026-07-04 A14).** The single shared GPIOTE line takes ONE
+> IPR write at its most urgent contender (the per-event write was last-write-wins — declaring a
+> high-priority button after a low-priority one would silently demote the whole line once user
+> priorities exist); §5.5 criticals raise via `BASEPRI_MAX` (conditional — a nested critical
+> with a looser ceiling can never lower the active mask mid-section); the BASEPRI byte encoding
+> is clamped and the resolver caps application priorities at 6 levels (0..=5; `0xE0` stays the
+> TIMER2 tick's) so ceilings can never alias by u8 overflow.
 
 ### 3.2 A leaf device: `uart`
 

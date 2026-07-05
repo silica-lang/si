@@ -694,9 +694,11 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       in-graph (is_cell). +3 tests; two-pins-no-cell probe emits BASEPRI-wrapped RMWs.
       **Renode PASS**: metal_vs_sim (C+llvm), bus_parity, typestate_runtime.
       (OUTSET/OUTCLR lowering = future optimization, superseded by ceilings.)
-- [ ] A14 NVIC/priority hardening (H7 landmines) `[metal]`: GPIOTE IPR = max not
-      last-write (`c.rs:2219-2229`, `llvm.rs:800`); error at >7 priority levels
-      (`c.rs:111`); `BASEPRI_MAX` for criticals.
+- [x] A14 NVIC/priority hardening (H7 landmines) `[metal]` — PR #119. GPIOTE IPR =
+      one write at the most urgent contender (was last-write-wins), both backends;
+      §5.5 criticals raise via BASEPRI_MAX (never loosen an outer mask); basepri_byte
+      clamped + resolver caps app priorities at 6 levels (0..=5). +2 tests.
+      **Renode PASS**: metal_vs_sim + bus_arbitration (C and llvm).
 - [ ] A15 Backend hygiene (M10): LLVM volatile scheduler state (`llvm.rs:414,483,1054`);
       frame-temp name-leak fix (`llvm.rs:514,1868`); identifier mangling/reserved-name
       check both backends; host-C reaction locals declared.

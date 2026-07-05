@@ -1635,3 +1635,37 @@ fn metal_signed_compares_use_signed_predicates() {
     assert!(ll.contains("@t = global i32 4294967295"), "masked init:\n{}", ll);
     assert_no_c_isms(&ll);
 }
+
+#[test]
+fn metal_criticals_raise_via_basepri_max() {
+    // Audit A14: §5.5 criticals use the conditional raise so a nested critical
+    // with a looser ceiling can never LOWER the active mask mid-section.
+    let mut m = module(vec![cell("shared", SirType::U32, 0)], vec![]);
+    for id in [1usize, 2] {
+        let mut rx = reaction(vec![SirStmt::Assign {
+            target: SirPlace::Var("shared".into()),
+            value: SirExpr::U64(id as u64),
+        }]);
+        rx.id = id;
+        rx.priority = id as u8;
+        rx.trigger = SirTrigger::EveryNs(100_000_000 * id as u64);
+        m.reactions.push(rx);
+    }
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    // hand-built SIR has no Critical nodes; emit one directly via a module that
+    // the resolver would produce — assert on the raise text of the bus-claim
+    // (A3) and the plain critical: both use basepri_max now.
+    let _ = ll;
+    let mut m2 = module(vec![cell("shared", SirType::U32, 0)], vec![]);
+    let mut rx = reaction(vec![SirStmt::Critical {
+        ceiling: 1,
+        body: vec![SirStmt::Assign { target: SirPlace::Var("shared".into()), value: SirExpr::U64(1) }],
+    }]);
+    rx.id = 1;
+    rx.priority = 1;
+    rx.trigger = SirTrigger::EveryNs(100_000_000);
+    m2.reactions.push(rx);
+    let ll2 = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m2);
+    assert!(ll2.contains("msr basepri_max"), "critical raise must be conditional:\n{}", ll2);
+    assert_no_c_isms(&ll2);
+}

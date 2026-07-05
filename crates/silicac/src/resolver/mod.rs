@@ -1004,6 +1004,16 @@ impl Resolver {
             }
             Trigger::Every(dur) => (SirTrigger::EveryNs(dur.to_ns()), 1),
         };
+        // Audit A14: the BASEPRI encoding carries at most 6 application
+        // priority levels (3 NVIC bits, 0xE0 reserved for the TIMER2 tick).
+        // Derived priorities are 0..=2 today; this guards the E2 follow-up
+        // (user-declared priorities) against silently aliasing ceilings.
+        if priority > 5 {
+            self.err(
+                r.span,
+                format!("reaction priority {priority} exceeds the 6 supported levels (0..=5; §5.5, audit A14)"),
+            );
+        }
 
         // §4.1/D07 + persistent typestate (audit #35 P2-2): a reaction starts
         // with each device in the state `on sys.start` left it (the boot-time,
