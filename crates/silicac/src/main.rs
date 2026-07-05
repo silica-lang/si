@@ -37,6 +37,13 @@ fn main() {
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 
+/// §7.2 (audit D1): how diagnostics are rendered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ErrorFormat {
+    Human,
+    Json,
+}
+
 struct Config {
     input: PathBuf,
     output: PathBuf,
@@ -46,6 +53,8 @@ struct Config {
     sim: bool,
     /// `--interleave <seed>` (§7.1, audit C5): seeded interleaving exploration.
     interleave: Option<u64>,
+    /// `--error-format human|json` (§7.2, audit D1).
+    error_format: ErrorFormat,
     target: Target,
     cc: Option<String>,
     std_dir: PathBuf,
@@ -61,6 +70,7 @@ impl Config {
         let mut emit_llvm = false;
         let mut sim = false;
         let mut interleave: Option<u64> = None;
+        let mut error_format = ErrorFormat::Human;
         let mut target = Target::Host;
         let mut cc: Option<String> = None;
         let mut std_dir: Option<PathBuf> = None;
@@ -76,6 +86,15 @@ impl Config {
                 "--emit-c" => emit_c = true,
                 "--emit-llvm" => emit_llvm = true,
                 "--sim" => sim = true,
+                // §7.2 (audit D1): machine-consumable diagnostics.
+                "--error-format" => {
+                    i += 1;
+                    error_format = match args.get(i).map(|s| s.as_str()) {
+                        Some("human") => ErrorFormat::Human,
+                        Some("json") => ErrorFormat::Json,
+                        other => return Err(format!("unknown --error-format {:?} (human|json)", other)),
+                    };
+                }
                 // §7.1 (audit C5): seeded interleaving exploration.
                 "--interleave" => {
                     i += 1;
@@ -120,7 +139,7 @@ impl Config {
         });
         let std_dir = std_dir.unwrap_or_else(silicac::default_std_dir);
 
-        Ok(Config { input, output, emit_c, emit_llvm, sim, interleave, target, cc, std_dir, opt })
+        Ok(Config { input, output, emit_c, emit_llvm, sim, interleave, error_format, target, cc, std_dir, opt })
     }
 }
 
@@ -131,32 +150,37 @@ fn run(cfg: &Config) -> Result<(), String> {
     let src = std::fs::read_to_string(&cfg.input)
         .map_err(|e| format!("cannot read '{}': {}", cfg.input.display(), e))?;
 
+    // §7.2 (audit D1): every front-end stage renders through the shared
+    // diagnostic renderers — caret excerpts for humans, JSON for agents.
+    let path = cfg.input.display().to_string();
+    let render = |diags: &[silicac::diag::Diag]| -> String {
+        match cfg.error_format {
+            ErrorFormat::Json => silicac::diag::render_json(diags, &src, &path),
+            ErrorFormat::Human => diags
+                .iter()
+                .map(|d| silicac::diag::render_human(d, &src, &path))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }
+    };
+
     // ── 2. Lex ────────────────────────────────────────────────────────────────
     let tokens = lexer::lex(&src).map_err(|e| {
-        format!("{}:{}", cfg.input.display(), e)
+        // Audit D1: lex errors carry line:col like every other stage (they
+        // printed a raw byte offset before).
+        let d = silicac::diag::Diag::new(silicac::ast::Span::new(e.offset, e.offset + 1), e.msg.clone());
+        render(&[d])
     })?;
 
     // ── 3. Parse ──────────────────────────────────────────────────────────────
-    let mut ast = parser::parse(tokens).map_err(|e| {
-        let (line, col) = offset_to_line_col(&src, e.span.start);
-        format!("{}:{}:{}: {}", cfg.input.display(), line, col, e.msg)
-    })?;
+    let mut ast = parser::parse(tokens).map_err(|e| render(&[e]))?;
 
     // ── 3b. Prepend std-lib devices (gpio/timer …) as ordinary items (§2) ──────
     let std_items = silicac::load_std_items(&cfg.std_dir)?;
     ast.items.splice(0..0, std_items);
 
     // ── 4. Resolve → SIR ──────────────────────────────────────────────────────
-    let sir = resolver::resolve(&ast).map_err(|errs| {
-        let msgs: Vec<String> = errs
-            .iter()
-            .map(|e| {
-                let (line, col) = offset_to_line_col(&src, e.span.start);
-                format!("{}:{}:{}: {}", cfg.input.display(), line, col, e.msg)
-            })
-            .collect();
-        msgs.join("\n")
-    })?;
+    let sir = resolver::resolve(&ast).map_err(|errs| render(&errs))?;
 
     // ── 5a. Host simulator path (§7.1) — a SIR consumer peer to the C backend ──
     if cfg.sim {
@@ -362,12 +386,6 @@ fn size_tool_for(cc: &str) -> String {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 /// Convert a byte offset to (1-indexed line, 1-indexed col).
-fn offset_to_line_col(src: &str, offset: usize) -> (usize, usize) {
-    let prefix = &src[..offset.min(src.len())];
-    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
-    let col = prefix.rfind('\n').map_or(offset, |p| offset - p - 1) + 1;
-    (line, col)
-}
 
 /// A deterministic temp file path derived from the input path.
 fn tmp_c_path(input: &Path) -> PathBuf {

@@ -38,10 +38,7 @@ impl Parser {
     fn enter_depth(&mut self) -> Result<(), ParseError> {
         self.depth += 1;
         if self.depth > MAX_EXPR_DEPTH {
-            return Err(ParseError {
-                span: self.current_span(),
-                msg: format!("expression nesting exceeds {MAX_EXPR_DEPTH} levels"),
-            });
+            return Err(ParseError::new(self.current_span(), format!("expression nesting exceeds {MAX_EXPR_DEPTH} levels")));
         }
         Ok(())
     }
@@ -93,10 +90,7 @@ impl Parser {
                 self.advance();
                 Ok(span)
             }
-            other => Err(ParseError {
-                span: self.current_span(),
-                msg: format!("expected {:?}, got {:?}", expected, other),
-            }),
+            other => Err(ParseError::new(self.current_span(), format!("expected {:?}, got {:?}", expected, other))),
         }
     }
 
@@ -107,10 +101,7 @@ impl Parser {
                 self.advance();
                 Ok(Ident::new(name, span))
             }
-            other => Err(ParseError {
-                span: self.current_span(),
-                msg: format!("expected identifier, got {:?}", other),
-            }),
+            other => Err(ParseError::new(self.current_span(), format!("expected identifier, got {:?}", other))),
         }
     }
 
@@ -119,7 +110,7 @@ impl Parser {
     }
 
     fn error(&self, msg: impl Into<String>) -> ParseError {
-        ParseError { span: self.current_span(), msg: msg.into() }
+        ParseError::new(self.current_span(), msg.into())
     }
 
     // ── Top level ───────────────────────────────────────────────────────────
@@ -187,10 +178,7 @@ impl Parser {
             // `sim` is a contextual keyword (like `safe_state`) so it stays a
             // plain identifier elsewhere.
             Some(Token::Ident(s)) if s == "sim" => Ok(Item::Sim(self.parse_sim()?)),
-            other => Err(ParseError {
-                span: self.current_span(),
-                msg: format!("expected top-level item (program/device/board/interface/sim/overlay), got {:?}", other),
-            }),
+            other => Err(ParseError::new(self.current_span(), format!("expected top-level item (program/device/board/interface/sim/overlay), got {:?}", other))),
         }
     }
 
@@ -235,18 +223,12 @@ impl Parser {
                     "hold" => SafePolicy::Hold,
                     "reset" => SafePolicy::Reset,
                     other => {
-                        return Err(ParseError {
-                            span: v.span,
-                            msg: format!("safe_policy must be `hold` or `reset`, got `{other}` (§5.6)"),
-                        })
+                        return Err(ParseError::new(v.span, format!("safe_policy must be `hold` or `reset`, got `{other}` (§5.6)")))
                     }
                 };
                 Ok(ProgramItem::SafePolicy(policy, Span::new(start, end)))
             }
-            other => Err(ParseError {
-                span: self.current_span(),
-                msg: format!("expected program item (use/let/cell/on/every/safe_policy), got {:?}", other),
-            }),
+            other => Err(ParseError::new(self.current_span(), format!("expected program item (use/let/cell/on/every/safe_policy), got {:?}", other))),
         }
     }
 
@@ -321,10 +303,7 @@ impl Parser {
                 Trigger::Every(dur)
             }
             other => {
-                return Err(ParseError {
-                    span: self.current_span(),
-                    msg: format!("expected 'on' or 'every', got {:?}", other),
-                })
+                return Err(ParseError::new(self.current_span(), format!("expected 'on' or 'every', got {:?}", other)))
             }
         };
 
@@ -369,10 +348,7 @@ impl Parser {
             Some(Token::Ident(s)) if s == "drop_newest" => OverflowPolicy::DropNewest,
             Some(Token::KwFault) => OverflowPolicy::Fault,
             other => {
-                return Err(ParseError {
-                    span: self.current_span(),
-                    msg: format!("expected overflow policy (coalesce/drop_newest/fault), got {:?}", other),
-                })
+                return Err(ParseError::new(self.current_span(), format!("expected overflow policy (coalesce/drop_newest/fault), got {:?}", other)))
             }
         };
         self.advance();
@@ -398,10 +374,7 @@ impl Parser {
         }
 
         if segments.is_empty() {
-            return Err(ParseError {
-                span: self.current_span(),
-                msg: "event reference must be <device>.<event>".into(),
-            });
+            return Err(ParseError::new(self.current_span(), "event reference must be <device>.<event>"));
         }
 
         // All but last become field accesses on device.
@@ -461,10 +434,7 @@ impl Parser {
                 FaultDispKind::Escalate
             }
             other => {
-                return Err(ParseError {
-                    span: self.current_span(),
-                    msg: format!("unknown fault disposition {:?}", other),
-                })
+                return Err(ParseError::new(self.current_span(), format!("unknown fault disposition {:?}", other)))
             }
         };
         let end = self.prev_span().end;
@@ -533,10 +503,7 @@ impl Parser {
                     sections.provides.push(self.parse_provides_block()?);
                 }
                 other => {
-                    return Err(ParseError {
-                        span: self.current_span(),
-                        msg: format!("unexpected section keyword in device: {:?}", other),
-                    })
+                    return Err(ParseError::new(self.current_span(), format!("unexpected section keyword in device: {:?}", other)))
                 }
             }
         }
@@ -557,10 +524,7 @@ impl Parser {
                     items.push(OpsItem::Op(self.parse_op_decl()?));
                 }
                 other => {
-                    return Err(ParseError {
-                        span: self.current_span(),
-                        msg: format!("expected 'op' in ops section, got {:?}", other),
-                    })
+                    return Err(ParseError::new(self.current_span(), format!("expected 'op' in ops section, got {:?}", other)))
                 }
             }
         }
@@ -709,10 +673,7 @@ impl Parser {
             "reg16" => 16,
             "reg32" => 32,
             other => {
-                return Err(ParseError {
-                    span: ty.span,
-                    msg: format!("expected reg8/reg16/reg32, got '{}'", other),
-                })
+                return Err(ParseError::new(ty.span, format!("expected reg8/reg16/reg32, got '{}'", other)))
             }
         };
         self.eat(&Token::KwAt)?;
@@ -725,13 +686,10 @@ impl Parser {
         // no illegal narrowing/widening of the bus access.
         if let Some(w) = access_width {
             if w != width {
-                return Err(ParseError {
-                    span: name.span,
-                    msg: format!(
+                return Err(ParseError::new(name.span, format!(
                         "register '{}' declares `width = {}` but its storage type is {}-bit — the access width must match (§4.2)",
                         name.name, w, width
-                    ),
-                });
+                    )));
             }
         }
 
@@ -798,10 +756,7 @@ impl Parser {
             "rw" => Ok(RegAccess::Rw),
             "w1c" => Ok(RegAccess::W1c),
             "rc" => Ok(RegAccess::Rc),
-            other => Err(ParseError {
-                span: acc.span,
-                msg: format!("unknown access qualifier '{}' (expected ro/wo/rw/w1c/rc)", other),
-            }),
+            other => Err(ParseError::new(acc.span, format!("unknown access qualifier '{}' (expected ro/wo/rw/w1c/rc)", other))),
         }
     }
 
@@ -824,10 +779,7 @@ impl Parser {
                 BitSpec::Range(hi, lo)
             }
             other => {
-                return Err(ParseError {
-                    span: kind.span,
-                    msg: format!("expected 'bit' or 'field', got '{}'", other),
-                })
+                return Err(ParseError::new(kind.span, format!("expected 'bit' or 'field', got '{}'", other)))
             }
         };
         self.eat(&Token::RBracket)?;
@@ -997,10 +949,7 @@ impl Parser {
                     properties.push(PropertyDecl { name: pname, default, span: Span::new(pstart, self.prev_span().end) });
                 }
                 other => {
-                    return Err(ParseError {
-                        span: self.current_span(),
-                        msg: format!("expected `op`, `type`, or `property` in interface body, got {:?}", other),
-                    })
+                    return Err(ParseError::new(self.current_span(), format!("expected `op`, `type`, or `property` in interface body, got {:?}", other)))
                 }
             }
         }
@@ -1063,10 +1012,7 @@ impl Parser {
                     }
                 }
                 other => {
-                    return Err(ParseError {
-                        span: self.current_span(),
-                        msg: format!("unexpected item in board body: {:?}", other),
-                    })
+                    return Err(ParseError::new(self.current_span(), format!("unexpected item in board body: {:?}", other)))
                 }
             }
         }
@@ -1147,10 +1093,7 @@ impl Parser {
                     fpu = true;
                 }
                 other => {
-                    return Err(ParseError {
-                        span: self.current_span(),
-                        msg: format!("unexpected soc section: {:?}", other),
-                    })
+                    return Err(ParseError::new(self.current_span(), format!("unexpected soc section: {:?}", other)))
                 }
             }
         }
@@ -1253,10 +1196,7 @@ impl Parser {
                         self.eat(&Token::RBrace)?;
                     }
                     other => {
-                        return Err(ParseError {
-                            span: self.current_span(),
-                            msg: format!("unexpected section in instance body: {:?}", other),
-                        })
+                        return Err(ParseError::new(self.current_span(), format!("unexpected section in instance body: {:?}", other)))
                     }
                 }
             }
@@ -1286,7 +1226,7 @@ impl Parser {
         self.eat(&Token::Dot)?;
         let pin_kw = self.eat_ident()?; // `pin`
         if pin_kw.name != "pin" {
-            return Err(ParseError { span: pin_kw.span, msg: format!("expected 'pin', got '{}'", pin_kw.name) });
+            return Err(ParseError::new(pin_kw.span, format!("expected 'pin', got '{}'", pin_kw.name)));
         }
         self.eat(&Token::LParen)?;
         let index = self.expect_int_lit()?;
@@ -1309,10 +1249,7 @@ impl Parser {
                     dir = PinDir::Alt;
                 }
                 other => {
-                    return Err(ParseError {
-                        span: self.current_span(),
-                        msg: format!("expected pin direction (output/input/alt_fn), got {:?}", other),
-                    })
+                    return Err(ParseError::new(self.current_span(), format!("expected pin direction (output/input/alt_fn), got {:?}", other)))
                 }
             }
             // trailing attributes: `pulling up|down`, `drive push_pull`, `speed high`
@@ -1323,10 +1260,7 @@ impl Parser {
                         match self.peek().cloned() {
                             Some(Token::Ident(u)) if u == "up" => { self.advance(); pull = Pull::Up; }
                             Some(Token::Ident(d)) if d == "down" => { self.advance(); pull = Pull::Down; }
-                            other => return Err(ParseError {
-                                span: self.current_span(),
-                                msg: format!("expected up/down after 'pulling', got {:?}", other),
-                            }),
+                            other => return Err(ParseError::new(self.current_span(), format!("expected up/down after 'pulling', got {:?}", other))),
                         }
                     }
                     Some(Token::Ident(s)) if s == "drive" => { self.advance(); let _ = self.eat_ident()?; }
@@ -1412,10 +1346,7 @@ impl Parser {
                     return Err(self.error("overlay `extend` is not yet supported (use `set`/`remove`)"));
                 }
                 other => {
-                    return Err(ParseError {
-                        span: self.current_span(),
-                        msg: format!("expected `set`/`remove` in overlay body, got {:?}", other),
-                    })
+                    return Err(ParseError::new(self.current_span(), format!("expected `set`/`remove` in overlay body, got {:?}", other)))
                 }
             }
         }
@@ -1442,10 +1373,10 @@ impl Parser {
             Some(Token::KwConfig) => "config".to_string(),
             Some(Token::KwNeeds) => "needs".to_string(),
             other => {
-                return Err(ParseError {
+                return Err(ParseError::new(
                     span,
-                    msg: format!("expected an overlay path segment, got {:?}", other),
-                })
+                    format!("expected an overlay path segment, got {:?}", other),
+                ))
             }
         };
         self.advance();
@@ -1518,19 +1449,13 @@ impl Parser {
                     // `until <duration>`
                     match self.peek().cloned() {
                         Some(Token::Ident(u)) if u == "until" => { self.advance(); }
-                        other => return Err(ParseError {
-                            span: self.current_span(),
-                            msg: format!("expected 'until' after 'run', got {:?}", other),
-                        }),
+                        other => return Err(ParseError::new(self.current_span(), format!("expected 'until' after 'run', got {:?}", other))),
                     }
                     run_until = Some(self.parse_duration()?);
                     self.eat_optional_semi();
                 }
                 other => {
-                    return Err(ParseError {
-                        span: self.current_span(),
-                        msg: format!("expected 'inject' or 'run until' in sim body, got {:?}", other),
-                    })
+                    return Err(ParseError::new(self.current_span(), format!("expected 'inject' or 'run until' in sim body, got {:?}", other)))
                 }
             }
         }
@@ -1606,10 +1531,7 @@ impl Parser {
                         false
                     }
                     other => {
-                        return Err(ParseError {
-                            span: self.current_span(),
-                            msg: format!("expected `..` or `..=` in a `for` range, got {:?}", other),
-                        })
+                        return Err(ParseError::new(self.current_span(), format!("expected `..` or `..=` in a `for` range, got {:?}", other)))
                     }
                 };
                 let range_end = self.parse_or()?;
@@ -2084,10 +2006,7 @@ impl Parser {
                 self.eat(&Token::RParen)?;
                 Ok(inner)
             }
-            other => Err(ParseError {
-                span: Span::new(start, start),
-                msg: format!("expected expression, got {:?}", other),
-            }),
+            other => Err(ParseError::new(Span::new(start, start), format!("expected expression, got {:?}", other))),
         }
     }
 
@@ -2115,10 +2034,7 @@ impl Parser {
                     let f = self.expect_int_lit_max(63, "fixed<I,F> fractional bits")? as u32;
                     self.eat(&Token::Gt)?;
                     if i + f == 0 || i + f > 64 {
-                        return Err(ParseError {
-                            span: ispan,
-                            msg: format!("fixed<{i},{f}> does not fit an integer register (I+F must be 1..=64)"),
-                        });
+                        return Err(ParseError::new(ispan, format!("fixed<{i},{f}> does not fit an integer register (I+F must be 1..=64)")));
                     }
                     return Ok(TypeExpr {
                         kind: TypeKind::Fixed(i, f),
@@ -2197,10 +2113,7 @@ impl Parser {
                     span: Span::new(start, end),
                 })
             }
-            other => Err(ParseError {
-                span: Span::new(start, start),
-                msg: format!("expected type, got {:?}", other),
-            }),
+            other => Err(ParseError::new(Span::new(start, start), format!("expected type, got {:?}", other))),
         }
     }
 
@@ -2213,10 +2126,7 @@ impl Parser {
                 self.advance();
                 Ok(Duration { value: v, unit: u, span })
             }
-            other => Err(ParseError {
-                span: self.current_span(),
-                msg: format!("expected duration literal (e.g. 500ms), got {:?}", other),
-            }),
+            other => Err(ParseError::new(self.current_span(), format!("expected duration literal (e.g. 500ms), got {:?}", other))),
         }
     }
 
@@ -2236,7 +2146,7 @@ impl Parser {
         let span = self.current_span();
         let n = self.expect_int_lit()?;
         if n > max {
-            return Err(ParseError { span, msg: format!("{what} {n} is out of range (max {max})") });
+            return Err(ParseError::new(span, format!("{what} {n} is out of range (max {max})")));
         }
         Ok(n)
     }
@@ -2247,10 +2157,7 @@ impl Parser {
                 self.advance();
                 Ok(n)
             }
-            other => Err(ParseError {
-                span: self.current_span(),
-                msg: format!("expected integer literal, got {:?}", other),
-            }),
+            other => Err(ParseError::new(self.current_span(), format!("expected integer literal, got {:?}", other))),
         }
     }
 
@@ -2261,10 +2168,7 @@ impl Parser {
                 self.advance();
                 Ok(n)
             }
-            other => Err(ParseError {
-                span: self.current_span(),
-                msg: format!("expected size literal (e.g. 512K) or integer, got {:?}", other),
-            }),
+            other => Err(ParseError::new(self.current_span(), format!("expected size literal (e.g. 512K) or integer, got {:?}", other))),
         }
     }
 }

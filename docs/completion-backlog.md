@@ -820,9 +820,10 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       model + language bus claims needed; H9 closed by C3+C4).
 
 ### Cluster P8-D — agent-grade front end
-- [ ] D1 Structured diagnostics: `Diag { code (SIL-xxx), severity, span, labels, help }`,
-      caret/source-excerpt rendering, `--error-format=json`, line:col for lex errors
-      (`diag.rs`, `main.rs:126`).
+- [x] D1 Structured diagnostics — PR #138. Diag{code/severity/labels/help} with
+      builders; rustc-style caret renderer + dependency-free escaped JSON
+      (--error-format json); all three stages share the renderers; lex errors get
+      line:col; SIL-005/SIL-003 codes seeded + help on undefined-variable. +5 tests.
 - [ ] D2 Parser recovery: accumulate diagnostics, sync to `;`/`}`/item keywords (seed:
       dead `skip_balanced_braces`, `parser.rs:922`); multi-error integration tests.
 - [ ] D3 Typed-AST pass (M6): annotate every expr once; unify `value_type`/

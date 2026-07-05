@@ -355,6 +355,16 @@ impl Resolver {
         self.errors.push(Diag::new(span, msg));
     }
 
+    /// §7.2 (audit D1): a diagnostic carrying a stable design-rule code
+    /// (SIL-xxx) and an optional help suggestion.
+    fn err_coded(&mut self, span: Span, code: &'static str, msg: impl Into<String>, help: Option<&str>) {
+        let mut d = Diag::new(span, msg).with_code(code);
+        if let Some(h) = help {
+            d = d.with_help(h);
+        }
+        self.errors.push(d);
+    }
+
     /// Audit A15: user identifiers are emitted verbatim into C and LLVM IR —
     /// a cell named `main` or `while` broke the build (or silently shadowed a
     /// runtime symbol).  Reject C keywords, load-bearing runtime names, and
@@ -3088,9 +3098,11 @@ impl Resolver {
                             break; // one block param per primitive (v1)
                         }
                         None => {
-                            self.err(
+                            self.err_coded(
                                 arg_expr.span,
-                                "a `buffer` argument to a bus op must be a buffer<N> cell (passed by reference; §3.5/SIL-003, audit B6)",
+                                "SIL-003",
+                                "a `buffer` argument to a bus op must be a buffer<N> cell (passed by reference; §3.5, audit B6)",
+                                Some("declare `cell buf : buffer<N> = 0` and pass `buf`"),
                             );
                             return SirExpr::U64(0);
                         }
@@ -3118,9 +3130,11 @@ impl Resolver {
         // active inline path is a compile error (and would otherwise hang the
         // inliner with no fixed stack bound).
         if self.inlining.iter().any(|(d, o)| *d == inst.device && o == op_name) {
-            self.err(
+            self.err_coded(
                 span,
-                format!("op '{op_name}' is recursive — recursion is banned so the worst-case stack stays bounded (§5.3/SIL-005)"),
+                "SIL-005",
+                format!("op '{op_name}' is recursive — recursion is banned so the worst-case stack stays bounded (§5.3)"),
+                Some("restructure the call chain so no op re-enters itself"),
             );
             return SirExpr::U64(0);
         }
@@ -3202,9 +3216,11 @@ impl Resolver {
             return SirExpr::U64(0);
         }
         if self.fn_inlining.iter().any(|n| n == name) {
-            self.err(
+            self.err_coded(
                 span,
-                format!("fn '{name}' is recursive — recursion is banned so the worst-case stack stays bounded (§5.3/SIL-005)"),
+                "SIL-005",
+                format!("fn '{name}' is recursive — recursion is banned so the worst-case stack stays bounded (§5.3)"),
+                Some("restructure so no fn calls itself, directly or transitively"),
             );
             return SirExpr::U64(0);
         }
@@ -3482,7 +3498,10 @@ impl Resolver {
                             }
                         };
                     }
-                    self.err(ident.span, format!("undefined variable '{}'", ident.name));
+                    self.errors.push(
+                        Diag::new(ident.span, format!("undefined variable '{}'", ident.name))
+                            .with_help("declare it first: `let x = …` (local), `cell x : u32 = …` (shared), or `const X = …` (top level)"),
+                    );
                     SirExpr::Load(ident.name.clone())
                 }
             },
