@@ -11,6 +11,9 @@
 // (Sim note: the host sim has no TWI model — the await times out and the
 // `on fault skip` disposition skips the tick; see std/nrf_twi.si header.)
 
+use std.nrf_twi          // explicit std import (§2, audit E1): this file +
+                         // its structural deps (the i2c interface) — nothing else
+
 board dk {
   soc nrf52840 {
     memory {

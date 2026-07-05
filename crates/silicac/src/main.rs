@@ -178,8 +178,22 @@ fn run(cfg: &Config) -> Result<(), String> {
         return Err(render(&parse_errs));
     }
 
-    // ── 3b. Prepend std-lib devices (gpio/timer …) as ordinary items (§2) ──────
-    let std_items = silicac::load_std_items(&cfg.std_dir)?;
+    // ── 3b. Std library (§2, audit E1): explicit `use std.<name>` imports load
+    //    ONLY those files (+ deps); a module with none keeps the legacy
+    //    implicit-global std (deprecated-compat, documented). ──
+    let use_std: Vec<String> = ast
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            silicac::ast::Item::UseStd(n) => Some(n.name.clone()),
+            _ => None,
+        })
+        .collect();
+    let std_items = if use_std.is_empty() {
+        silicac::load_std_items(&cfg.std_dir)?
+    } else {
+        silicac::load_std_selected(&cfg.std_dir, &use_std)?
+    };
     ast.items.splice(0..0, std_items);
 
     // ── 4. Resolve → SIR ──────────────────────────────────────────────────────

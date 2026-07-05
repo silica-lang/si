@@ -81,6 +81,11 @@ pub struct Module {
 
 #[derive(Debug, Clone)]
 pub enum Item {
+    /// `use std.<file>` (§2, audit E1) — an explicit std import.  A module
+    /// with ANY of these gets ONLY the named std files (plus their interface
+    /// dependencies); a module with none keeps the legacy implicit-global std
+    /// (deprecated-compat).
+    UseStd(Ident),
     /// `const NAME [: type] = <const-expr>` (§4.7, audit B3).
     Const(ConstDecl),
     /// `fn name(…) [-> type] { … }` (§4.7, audit B4) — a pure inline function.

@@ -1699,7 +1699,13 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > excerpts by default and as JSON via `--error-format=json` (one object per diagnostic with
 > file/line/column/span/code/help — the agent-facing form).  Lex errors carry line:col like
 > every other stage.  Codes seeded on the named rules (SIL-003 buffer-by-reference, SIL-005
-> recursion); the remaining catalogue grows opportunistically.  **Parser recovery (audit D2):**
+> recursion); the remaining catalogue grows opportunistically.
+> **Std imports (audit E1):** `use std.<name>` at top level imports exactly that std file plus
+> its STRUCTURALLY-derived dependencies (a device that `implements X` or declares `needs _: X`
+> pulls the file defining interface `X` — derived by scanning std, so the compiler core still
+> names no peripheral types, §2).  A module with no `use std.*` keeps the legacy
+> implicit-global std as deprecated-compat.  Full user-module namespaces remain future work.
+> **Parser recovery (audit D2):**
 > the parser accumulates every diagnostic in one run, synchronizing to the next top-level item
 > keyword after an error — one broken device no longer hides the rest of the file (the strict
 > single-error entry remains for embedding).  **Typed-expression unification (audit D3):**

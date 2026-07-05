@@ -45,6 +45,96 @@ pub fn default_std_dir() -> PathBuf {
 ///
 /// A missing directory yields an empty item list (the language core still
 /// works for programs that declare their own devices inline).
+/// §2 (audit E1): load ONLY the named std files plus their structural
+/// dependencies.  Dependencies are DERIVED, not tabulated: a file that
+/// `implements X` or declares `needs { _ : X }` depends on whichever std file
+/// defines interface `X` — no peripheral names in the compiler core (§2).
+pub fn load_std_selected(dir: &Path, names: &[String]) -> Result<Vec<ast::Item>, String> {
+    // Parse every std file once; record what it defines and references.
+    struct StdFile {
+        name: String,
+        items: Vec<ast::Item>,
+        defines: Vec<String>,
+        references: Vec<String>,
+    }
+    let mut files: Vec<StdFile> = Vec::new();
+    let mut paths: Vec<PathBuf> = match std::fs::read_dir(dir) {
+        Ok(rd) => rd
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().map(|e| e == "si").unwrap_or(false))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    paths.sort();
+    for path in &paths {
+        let src = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read std file '{}': {}", path.display(), e))?;
+        let tokens = lexer::lex(&src).map_err(|e| format!("{}: {}", path.display(), e))?;
+        let module = parser::parse(tokens).map_err(|e| format!("{}: {}", path.display(), e))?;
+        let mut defines = Vec::new();
+        let mut references = Vec::new();
+        for item in &module.items {
+            match item {
+                ast::Item::Interface(i) => defines.push(i.name.name.clone()),
+                ast::Item::Device(d) => {
+                    for imp in &d.implements {
+                        references.push(imp.name.clone());
+                    }
+                    if let Some(ns) = &d.sections.needs {
+                        for nd in &ns.needs {
+                            references.push(nd.ty.name.clone());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        files.push(StdFile {
+            name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+            items: module.items,
+            defines,
+            references,
+        });
+    }
+
+    // Closure over structural deps.
+    let find = |n: &str| files.iter().position(|f| f.name == n);
+    let mut wanted: Vec<usize> = Vec::new();
+    let mut queue: Vec<usize> = Vec::new();
+    for n in names {
+        match find(n) {
+            Some(i) => queue.push(i),
+            None => {
+                let avail: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+                return Err(format!("unknown std module '{n}' — available: {}", avail.join("/")));
+            }
+        }
+    }
+    while let Some(i) = queue.pop() {
+        if wanted.contains(&i) {
+            continue;
+        }
+        wanted.push(i);
+        for r in &files[i].references {
+            if files[i].defines.iter().any(|d| d == r) {
+                continue; // defined in the same file
+            }
+            if let Some(j) = files.iter().position(|f| f.defines.iter().any(|d| d == r)) {
+                queue.push(j);
+            }
+        }
+    }
+    // Definitions-first (files referencing nothing external first), then by name.
+    wanted.sort_by_key(|&i| (files[i].references.len(), files[i].name.clone()));
+    let mut items = Vec::new();
+    let mut taken: Vec<usize> = wanted;
+    taken.dedup();
+    for i in taken {
+        items.extend(files[i].items.clone());
+    }
+    Ok(items)
+}
+
 pub fn load_std_items(dir: &Path) -> Result<Vec<ast::Item>, String> {
     let mut paths: Vec<PathBuf> = match std::fs::read_dir(dir) {
         Ok(rd) => rd
