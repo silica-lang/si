@@ -700,10 +700,10 @@ fn metal_shared_bus_arbitrates_priority_ordered() {
     assert!(ll.contains("@__bus_waiting_2 = global i32 0"), "no waiter flag for reaction 2:\n{}", ll);
     // The low-priority reaction's claim is gated on the high-priority one not
     // waiting (priority arbitration): it loads `@__bus_waiting_2`.
-    assert!(ll.contains("load i32, ptr @__bus_waiting_2"), "low-prio claim must check the higher-prio waiter:\n{}", ll);
+    assert!(ll.contains("load volatile i32, ptr @__bus_waiting_2"), "low-prio claim must check the higher-prio waiter:\n{}", ll);
     // A waiting reaction records itself (store 1) and, when granted, clears the flag
     // (store 0) and retries its kick.
-    assert!(ll.contains("store i32 1, ptr @__bus_waiting_1") || ll.contains("store i32 1, ptr @__bus_waiting_2"), "no waiter record:\n{}", ll);
+    assert!(ll.contains("store volatile i32 1, ptr @__bus_waiting_1") || ll.contains("store volatile i32 1, ptr @__bus_waiting_2"), "no waiter record:\n{}", ll);
     // Audit A3: the whole claim→kick→owner-assign runs under a conditional
     // BASEPRI ceiling (TOCTOU closed), and both exits restore the saved mask.
     assert!(ll.contains("msr basepri_max"), "claim must raise a conditional ceiling (audit A3):\n{}", ll);
@@ -1030,14 +1030,14 @@ fn metal_deadline_and_watchdog_are_wired() {
     // Deadline state + arm (30ms → 30 ticks) on the trigger entry.
     assert!(ll.contains("@__deadline_1 = global i32 0"), "no deadline countdown:\n{}", ll);
     assert!(ll.contains("@__deadline_missed = global i32 0"), "no deadline-missed flag:\n{}", ll);
-    assert!(ll.contains("store i32 30, ptr @__deadline_1"), "deadline not armed on fire:\n{}", ll);
+    assert!(ll.contains("store volatile i32 30, ptr @__deadline_1"), "deadline not armed on fire:\n{}", ll);
     // The TIMER2 tick decrements the deadline and latches the miss.
-    assert!(ll.contains("load i32, ptr @__rf_1_state"), "the tick must check the frame state:\n{}", ll);
-    assert!(ll.contains("store i32 1, ptr @__deadline_missed"), "overrun must latch the miss:\n{}", ll);
+    assert!(ll.contains("load volatile i32, ptr @__rf_1_state"), "the tick must check the frame state:\n{}", ll);
+    assert!(ll.contains("store volatile i32 1, ptr @__deadline_missed"), "overrun must latch the miss:\n{}", ll);
     // Watchdog configured in the reset + fed (0xAAAA = 43690), gated on the miss.
     assert!(ll.contains("WDT RLR: reload") && ll.contains("WDT CR: start"), "watchdog not configured:\n{}", ll);
     assert!(ll.contains("store volatile i32 43690") && ll.contains("feed on clean idle"), "no gated feed:\n{}", ll);
-    assert!(ll.contains("load i32, ptr @__deadline_missed"), "feed not gated on the deadline:\n{}", ll);
+    assert!(ll.contains("load volatile i32, ptr @__deadline_missed"), "feed not gated on the deadline:\n{}", ll);
     assert!(ll.contains("ptr @TIMER2_IRQHandler"), "TIMER2 tick must be vectored (deadline/watchdog need it):\n{}", ll);
     assert!(!ll.contains("@SysTick_Handler"), "SysTick must be retired (P6-6):\n{}", ll);
     assert_no_c_isms(&ll);
@@ -1290,9 +1290,9 @@ fn metal_await_lowers_to_a_frame_suspend_not_a_busy_wait() {
     assert!(ll.contains("@__rf_1_await_deadline = global i32 0"), "no await deadline:\n{}", ll);
     assert!(ll.contains("define void @__react_1_run()"), "no segment dispatcher:\n{}", ll);
     // The await terminator arms the suspend (within 300ms → 300 ticks).
-    assert!(ll.contains("store i32 1, ptr @__rf_1_await") && ll.contains("store i32 300, ptr @__rf_1_await_deadline"), "await must arm + suspend:\n{}", ll);
+    assert!(ll.contains("store volatile i32 1, ptr @__rf_1_await") && ll.contains("store volatile i32 300, ptr @__rf_1_await_deadline"), "await must arm + suspend:\n{}", ll);
     // The TIMER2 tick re-checks the suspended await and re-enters the dispatcher.
-    assert!(ll.contains("load i32, ptr @__rf_1_await") && ll.contains("call void @__react_1_run()"), "no tick await re-check:\n{}", ll);
+    assert!(ll.contains("load volatile i32, ptr @__rf_1_await") && ll.contains("call void @__react_1_run()"), "no tick await re-check:\n{}", ll);
     assert!(ll.contains("ptr @TIMER2_IRQHandler"), "TIMER2 tick must be vectored:\n{}", ll);
     assert!(!ll.contains("@SysTick_Handler"), "SysTick must be retired (P6-6):\n{}", ll);
     // It is NOT the old busy-recheck wfi loop on metal.
@@ -1668,4 +1668,53 @@ fn metal_criticals_raise_via_basepri_max() {
     let ll2 = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m2);
     assert!(ll2.contains("msr basepri_max"), "critical raise must be conditional:\n{}", ll2);
     assert_no_c_isms(&ll2);
+}
+
+#[test]
+fn metal_frame_temp_names_do_not_leak_into_later_reactions() {
+    // Audit A15: a yielding reaction's frame temps were inserted `is_global`
+    // and never evicted — a LATER non-yielding reaction reusing the same user
+    // local name skipped its alloca and stored to `@x` (an undefined global:
+    // invalid IR from valid source).
+    let busxfer = SirStmt::BusXfer {
+        device: 0,
+        op: "read_reg".into(),
+        args: vec![SirExpr::U64(0x76), SirExpr::U64(0xFA)],
+        dst: "__bus".into(),
+        propagate: false,
+        fault_codes: vec![],
+        code_dst: None,
+    };
+    let mut m = module(vec![cell("out", SirType::U32, 0)], vec![]);
+    // Yielding reaction 1 with local `x` crossing the yield.
+    let mut r1 = reaction(vec![
+        SirStmt::Assign { target: SirPlace::Var("x".into()), value: SirExpr::U64(7) },
+        busxfer,
+        SirStmt::Assign { target: SirPlace::Var("out".into()), value: SirExpr::Load("x".into()) },
+    ]);
+    r1.id = 1;
+    r1.trigger = SirTrigger::EveryNs(1_000_000_000);
+    r1.yields = true;
+    m.reactions.push(r1);
+    // Non-yielding reaction 2 with its own `x`.
+    let mut r2 = reaction(vec![
+        SirStmt::Assign { target: SirPlace::Var("x".into()), value: SirExpr::U64(9) },
+        SirStmt::Assign { target: SirPlace::Var("out".into()), value: SirExpr::Load("x".into()) },
+    ]);
+    r2.id = 2;
+    r2.trigger = SirTrigger::EveryNs(2_000_000_000);
+    m.reactions.push(r2);
+    let reg = |name: &str, off: u64| SirReg {
+        name: name.into(), offset: off, width: 32, access: SirRegAccess::Rw, reset: 0,
+    };
+    m.devices.push(SirDevice {
+        id: 0, name: "i2c0".into(), base_addr: Some(0x4000_3000),
+        kind: SirDeviceKind::Generic,
+        regs: vec![reg("CR", 0x0), reg("SR", 0x4), reg("SA", 0x8), reg("RA", 0xC), reg("DR", 0x10)],
+    });
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    assert!(ll.contains("@__rf_1_x = global"), "frame temp for reaction 1:\n{}", ll);
+    assert!(ll.contains("%x.addr = alloca"), "reaction 2 must get its own alloca:\n{}", ll);
+    assert!(!ll.contains("store i32 9, ptr @x"), "no store to an undefined @x global:\n{}", ll);
+    assert_no_c_isms(&ll);
 }

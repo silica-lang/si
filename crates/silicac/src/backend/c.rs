@@ -234,7 +234,10 @@ impl CBackend {
         }
         self.line("#include <stdint.h>");
 
-        if needs_stdio {
+        // Audit A15: the __host_io_print helper below is emitted under
+        // `needs_stdio || needs_timer` but uses fwrite/stdout — the include
+        // must match the helper's gate, or a timer-only host program fails cc.
+        if needs_stdio || needs_timer {
             self.line("#include <stdio.h>");
         }
         if needs_timer {
@@ -467,17 +470,18 @@ impl CBackend {
         self.line(&format!("/* {} */", comment));
         self.line(&format!("static void {}(void) {{", fn_name));
         self.indent += 1;
-        if self.target == Target::MetalNrf52840 {
-            // Declare reaction-local temporaries (`__busN`, `__rN`, op-inlining
-            // `__argN`, …) that the sim keeps in its activation frame; globals
-            // (cells / module `let`s) are declared module-wide already.
-            // Audit A4: sized from the resolver's recorded local types — a
-            // 64-bit local (`instant`, `u64`) used to be silently truncated.
-            let ltypes: std::collections::HashMap<&str, &SirType> =
-                reaction.locals.iter().map(|(n, t)| (n.as_str(), t)).collect();
-            for name in self.collect_reaction_temps(reaction) {
-                self.line(&format!("{} {} = 0;", local_c_type(ltypes.get(name.as_str()).copied()), name));
-            }
+        // Declare reaction-local temporaries (`__busN`, `__rN`, op-inlining
+        // `__argN`, …) that the sim keeps in its activation frame; globals
+        // (cells / module `let`s) are declared module-wide already.
+        // Audit A4: sized from the resolver's recorded local types — a
+        // 64-bit local (`instant`, `u64`) used to be silently truncated.
+        // Audit A15: emitted for the HOST target too — it never declared
+        // reaction locals at all, so a host `cc` build of any program with a
+        // reaction-local `let` failed to compile (latent: host runs via --sim).
+        let ltypes: std::collections::HashMap<&str, &SirType> =
+            reaction.locals.iter().map(|(n, t)| (n.as_str(), t)).collect();
+        for name in self.collect_reaction_temps(reaction) {
+            self.line(&format!("{} {} = 0;", local_c_type(ltypes.get(name.as_str()).copied()), name));
         }
         // A non-yielding reaction can still fault via a `poll` timeout (§3.2); if
         // so, give it the fault flag + Layer-2 disposition (a `retry` disposition
