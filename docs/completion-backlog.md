@@ -812,8 +812,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       tick condition missed the within-deadline term (deadline-only programs got
       no TIMER2 tick on llvm) — fixed + pinned. +2 tests (cross-backend IPR-byte
       agreement extracted from both emissions); metal_vs_sim C+llvm re-PASS.
-- [ ] C7 Drift-register sweep: walk audit Part 7 line by line; everything not already
-      fixed gets a doc fix or an implementation, each noted.
+- [x] C7 Drift-register sweep — PR #137. All 16 Part-7 rows walked: 9 closed by
+      earlier P8 work; 7 reconciled here (§5.5 snippet → atomic{} leak-free form,
+      §5.6 → implemented safe_policy syntax, §5.1/§4.1/§4.6/§11 honest status
+      notes, scheduling.md dispatcher scoped host/sim, README byte-for-byte →
+      behavioral parity + real models + CI). C3b dispositioned post-P8 (host TWI
+      model + language bus claims needed; H9 closed by C3+C4).
 
 ### Cluster P8-D — agent-grade front end
 - [ ] D1 Structured diagnostics: `Diag { code (SIL-xxx), severity, span, labels, help }`,
