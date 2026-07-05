@@ -1254,6 +1254,22 @@ system watchdog; windowed/multi-stage watchdogs are deferred-not-foreclosed (§1
 > `within 30ms` read over a ~50ms bus latches the flag; `within 80ms` does not). **Remaining:** it
 > requires a declared watchdog (the reset path); non-yielding reactions are bounded by ISR
 > run-to-completion (no mid-handler check); resolution is the 1 ms TIMER2 tick.
+>
+> **Status (Layer-3 drive + policy + latch — audit 2026-07-04 A6).** The three §5.6 promises this
+> section makes are now implemented on both backends. (1) **Layer 3 drives safe:** the HardFault
+> decoder ends in `__enter_safe_state(kind, pc, addr, site)` — the single entry point every fault
+> path funnels through (HardFault, typestate guard, overflow trap, `safe` disposition, event
+> overflow) — instead of parking with the devices energized. (2) **The post-safe policy is
+> declarable:** `safe_policy = hold | reset` at program level (default `hold`). `hold` now means
+> hold — with a declared watchdog the hold loop keeps feeding it on a self-timed spin (no `wfi`:
+> the degraded world may have no live timer, D05), so hold is no longer defeated by a watchdog
+> reset; `reset` issues SYSRESETREQ after the drive. (3) **The fault survives the reboot:** a
+> `.noinit` latch (NOLOAD, outside `.bss`) records `{kind, pc, addr, site}` under a magic word;
+> the next boot copies it into the nm-readable `__fault_prev_*` record and clears the magic.
+> Gate: `harness/safe_policy.sh` (C and `BUILD=llvm`) — a typestate-guard trip under each policy:
+> hold parks fed (mock-watchdog expiry flag stays 0, latch armed, no reboot), reset reboots with
+> `__fault_prev_kind = 2` visible after the restart. The per-device policy override and the sim's
+> reboot model remain open (`SAFE-STATE RESET` is traced; the sim halts either way, §7.1).
 
 ---
 

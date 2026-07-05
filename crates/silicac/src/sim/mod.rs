@@ -66,6 +66,10 @@ pub enum TraceKind {
     EventOverflow { reaction: usize, policy: String },
     /// A device was driven to its safe state on an unrecovered fault (§5.6).
     SafeState { device: usize, state: String },
+    /// §5.6 `safe_policy = reset` (audit A6): the metal target issues a system
+    /// reset after the safe drive; the sim records it and halts (it has no
+    /// reboot model — a documented §7.1 boundary).
+    SafePolicyReset,
     /// The scheduler-fed hardware watchdog fired — a reaction starved it (§5.6).
     WatchdogReset { timeout_ns: u64 },
     /// A reaction overran its `within <d>` deadline (§4.5/§5.6) — it starved the
@@ -153,6 +157,9 @@ impl SimResult {
                 }
                 TraceKind::EventOverflow { reaction, policy } => {
                     format!("[{:>8.3}ms]   reaction#{} EVENT OVERFLOW — re-fire while in-flight, policy={} (§5.1/D02)", ms, reaction, policy)
+                }
+                TraceKind::SafePolicyReset => {
+                    format!("[{:>8.3}ms]   SAFE-STATE RESET (safe_policy = reset; §5.6) — sim halts, metal reboots", ms)
                 }
                 TraceKind::SafeState { device, state } => {
                     format!("[{:>8.3}ms]   SAFE-STATE: {} -> {} (§5.6)", ms, name_of(*device), state)
@@ -857,7 +864,12 @@ impl<'m> Sim<'m> {
                 kind: TraceKind::SafeState { device: seq.device, state: seq.state.clone() },
             });
         }
-        // Post-safe policy: hold (the system is now in a safe state).
+        // Post-safe policy (§5.6, audit A6): metal either holds (watchdog kept
+        // fed) or issues SYSRESETREQ.  The sim has no reboot model, so `reset`
+        // is recorded in the trace and the run halts either way.
+        if module.safe_policy == SirSafePolicy::Reset {
+            self.trace.push(TraceRecord { at_ns: self.now, kind: TraceKind::SafePolicyReset });
+        }
         self.stop = true;
     }
 

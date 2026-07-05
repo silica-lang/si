@@ -56,6 +56,18 @@ pub struct SirModule {
     /// True if the SoC declares an `fpu` (§4.1/§4.3, P6-8): the metal reset
     /// handler enables CP10/CP11 (CPACR) so float instructions don't UsageFault.
     pub fpu: bool,
+    /// §5.6 post-safe-state policy (audit 2026-07-04 A6): after devices are
+    /// driven safe — `Hold` (default: park, keep the watchdog fed so hold means
+    /// hold) or `Reset` (latch the fault in `.noinit`, then SYSRESETREQ).
+    pub safe_policy: SirSafePolicy,
+}
+
+/// §5.6 post-safe-state policy (audit A6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SirSafePolicy {
+    #[default]
+    Hold,
+    Reset,
 }
 
 /// A board pin binding (`led_user : gpio.pin = gpio_a.pin(5) as output`),

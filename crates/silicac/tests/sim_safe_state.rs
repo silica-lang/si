@@ -129,3 +129,57 @@ program p { use board rig as r  let x = r.d0  on sys.start { } }
         "got: {:?}", errs.iter().map(|e| &e.msg).collect::<Vec<_>>()
     );
 }
+
+// ─── §5.6 post-safe policy (audit 2026-07-04 A6) ─────────────────────────────
+
+#[test]
+fn safe_policy_reset_is_recorded_in_the_trace() {
+    // The sim has no reboot model, so `safe_policy = reset` is recorded (and
+    // the run halts either way) — the metal reboot is gated by
+    // harness/safe_policy.sh.
+    let src = r#"
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+  t : thermostat at 0x4000_5000
+}
+device thermostat {
+  regs { CTRL : reg32 at 0x00 access rw { enable: bit[0] }  TEMP : reg32 at 0x04 access ro {} }
+  states { idle, ready }
+  safe_state = idle
+  ops {
+    op power_on() -> () { CTRL.enable = 1  become ready }
+    op read() when ready -> u32 { return TEMP }
+    op safe() -> () { CTRL.enable = 0 }
+  }
+}
+program app {
+  use board demo as b
+  safe_policy = reset
+  let dev = b.t
+  cell ticks : u32 = 0
+  every 1000ms { dev.power_on() }
+  every 100ms { let v = dev.read()  ticks = ticks + 1 }
+}
+sim app_sim for app { run until 350ms }
+"#;
+    let sir = resolve_str(src).expect("resolve");
+    let joined = sim::run(&sir).render(&sir);
+    assert!(joined.contains("SAFE-STATE: t -> idle"), "safe drive first:\n{joined}");
+    assert!(joined.contains("SAFE-STATE RESET (safe_policy = reset"), "policy recorded:\n{joined}");
+}
+
+#[test]
+fn duplicate_safe_policy_is_rejected() {
+    let src = r#"
+board demo { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+program app {
+  use board demo as b
+  safe_policy = hold
+  safe_policy = reset
+  cell n : u32 = 0
+  every 100ms { n = n + 1 }
+}
+"#;
+    let errs = resolve_str(src).expect_err("duplicate must error");
+    assert!(errs.iter().any(|d| d.msg.contains("duplicate `safe_policy`")), "{errs:?}");
+}

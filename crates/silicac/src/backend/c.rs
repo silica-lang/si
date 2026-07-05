@@ -337,9 +337,7 @@ impl CBackend {
             match self.target {
                 Target::MetalNrf52840 => {
                     self.line("static void __silica_overflow_trap(void) {");
-                    self.line("    __asm__ volatile(\"cpsid i\" ::: \"memory\"); /* overflow → halt */");
-                    self.line("    __drive_safe();");
-                    self.line("    for (;;) { __asm__ volatile(\"wfi\"); } /* hold in safe state (§4.3) */");
+                    self.line("    __enter_safe_state(3U, 0U, 0U, 0U); /* overflow trap (§4.3, audit A6) */");
                     self.line("}");
                 }
                 Target::Host => {
@@ -702,9 +700,7 @@ impl CBackend {
             SirOverflow::Fault => {
                 self.line(&format!("if ({}.__state != 0U) {{ /* fault: event overflow (§5.1/D02) */", frame));
                 self.indent += 1;
-                self.line("__asm__ volatile(\"cpsid i\" ::: \"memory\");");
-                self.line("__drive_safe();");
-                self.line("for (;;) { __asm__ volatile(\"wfi\"); }");
+                self.line("__enter_safe_state(5U, 0U, 0U, 0U); /* event overflow → safe (§5.1/D02, audit A6) */");
                 self.indent -= 1;
                 self.line("}");
             }
@@ -739,12 +735,7 @@ impl CBackend {
                 self.line(&format!("{}.__state = 0U; return; /* skip: drop this activation */", frame))
             }
             SirDisposition::Safe => {
-                // Mask interrupts before driving safe-state so nothing runs
-                // concurrently with (or after) the safe writes — the sim's
-                // `drive_safe` halts the whole machine.
-                self.line("__asm__ volatile(\"cpsid i\" ::: \"memory\"); /* no further reactions */");
-                self.line("__drive_safe();");
-                self.line("for (;;) { __asm__ volatile(\"wfi\"); } /* hold in safe state */");
+                self.line("__enter_safe_state(4U, 0U, 0U, 0U); /* safe disposition (§5.6, audit A6) */");
             }
             SirDisposition::Escalate => {
                 self.line(&format!("{}.__state = 0U; return; /* escalate → Layer-3 */", frame))
@@ -972,14 +963,7 @@ impl CBackend {
             }
             SirDisposition::Skip => self.line("return; /* skip: drop this activation */"),
             SirDisposition::Safe => {
-                // Mask interrupts *before* driving safe-state so no other ISR /
-                // reaction can run concurrently with the safe writes or after —
-                // the sim's `drive_safe` halts the whole machine (`stop = true`).
-                // The `memory` clobber keeps the mask from being reordered past
-                // the device writes.
-                self.line("__asm__ volatile(\"cpsid i\" ::: \"memory\"); /* no further reactions */");
-                self.line("__drive_safe();");
-                self.line("for (;;) { __asm__ volatile(\"wfi\"); } /* hold in safe state */");
+                self.line("__enter_safe_state(4U, 0U, 0U, 0U); /* safe disposition (§5.6, audit A6) */");
             }
             SirDisposition::Escalate => self.line("return; /* escalate → Layer-3 */"),
         }
@@ -1014,7 +998,12 @@ impl CBackend {
             .reactions
             .iter()
             .any(|r| any_stmt(&r.body, &|s| matches!(s, SirStmt::DriveSafe)));
-        if module.safe_seqs.is_empty()
+        // Audit A6: on metal the HardFault decoder always calls
+        // `__enter_safe_state` → `__drive_safe`, so both are always emitted
+        // there (empty drive body if no device declares a safe op).
+        let _ = (has_safe_disp, has_arith_trap, has_overflow_fault, has_drive_safe);
+        if self.target != Target::MetalNrf52840
+            && module.safe_seqs.is_empty()
             && !has_safe_disp
             && !has_arith_trap
             && !has_overflow_fault
@@ -1029,6 +1018,61 @@ impl CBackend {
             self.line(&format!("/* device {} → safe state '{}' */", seq.device, seq.state));
             for stmt in &seq.body {
                 self.emit_stmt(stmt);
+            }
+        }
+        self.indent -= 1;
+        self.line("}");
+        self.emit_newline();
+        if self.target == Target::MetalNrf52840 {
+            self.emit_enter_safe_state(module);
+        }
+    }
+
+    /// §5.6 (audit 2026-07-04 A6) — the single safe-state entry point every
+    /// fault path funnels through: latch the fault in `.noinit` (survives
+    /// reset), drive devices safe, then apply the declared post-safe policy.
+    /// Kinds: 1 = HardFault (Layer 3), 2 = typestate guard, 3 = overflow trap,
+    /// 4 = `safe` disposition, 5 = event-overflow `fault` policy.
+    fn emit_enter_safe_state(&mut self, module: &SirModule) {
+        self.line("/* §5.6 fault latch (audit A6): .noinit survives reset; magic marks validity */");
+        for f in ["magic", "kind", "pc", "addr", "site"] {
+            self.line(&format!("__attribute__((section(\".noinit\"))) static volatile uint32_t __latch_{};", f));
+        }
+        self.line("/* previous boot's latched fault, copied from .noinit at reset (0 = clean boot) */");
+        for f in ["kind", "pc", "addr", "site"] {
+            self.line(&format!("volatile uint32_t __fault_prev_{} = 0U;", f));
+        }
+        let wdt_kr = module
+            .watchdog_device
+            .and_then(|wdt| self.device_regs.get(&wdt).and_then(|r| r.get("KR")).copied());
+        self.line("static void __enter_safe_state(uint32_t kind, uint32_t pc, uint32_t addr, uint32_t site) {");
+        self.indent += 1;
+        self.line("__asm__ volatile(\"cpsid i\" ::: \"memory\"); /* no further reactions */");
+        self.line("__latch_kind = kind; __latch_pc = pc; __latch_addr = addr; __latch_site = site;");
+        self.line("__latch_magic = 0x53414645UL; /* \"SAFE\" */");
+        self.line("__DSB();");
+        self.line("__drive_safe();");
+        match module.safe_policy {
+            SirSafePolicy::Reset => {
+                self.line("/* safe_policy = reset: the latch is in .noinit — reboot cleanly (§5.6) */");
+                self.line("__DSB();");
+                self.line("*(volatile uint32_t *)0xE000ED0CUL = 0x05FA0004UL; /* SCB AIRCR: SYSRESETREQ */");
+                self.line("for (;;) { }");
+            }
+            SirSafePolicy::Hold => {
+                self.line("/* safe_policy = hold (default): park in the safe state.  Hold means HOLD — */");
+                self.line("/* the watchdog (if any) is kept fed here, else it would force the reset */");
+                self.line("/* the program explicitly did not ask for (§5.6, audit A6). */");
+                if let Some(kr) = wdt_kr {
+                    // Feed on a self-timed spin, no `wfi`: the degraded world
+                    // may have no live timer left to wake us (§5.6/D05), and
+                    // hold is terminal.  ~10k spins ≈ sub-ms at 64 MHz — far
+                    // inside any legal watchdog window (≤ 1s per the std wdt).
+                    self.line(&format!("for (;;) {{ *(volatile uint32_t *)0x{:08x}UL = 0xAAAAUL; /* WDT KR: feed (hold) */", kr));
+                    self.line("           for (volatile uint32_t __i = 0U; __i < 10000U; __i++) { } }");
+                } else {
+                    self.line("for (;;) { __asm__ volatile(\"wfi\"); }");
+                }
             }
         }
         self.indent -= 1;
@@ -1257,9 +1301,7 @@ impl CBackend {
             // halt — the metal counterpart of the sim's `drive_safe()`.
             SirStmt::DriveSafe => match self.target {
                 Target::MetalNrf52840 => {
-                    self.line("__asm__ volatile(\"cpsid i\" ::: \"memory\"); /* typestate guard → halt (§4.1/D07) */");
-                    self.line("__drive_safe();");
-                    self.line("for (;;) { __asm__ volatile(\"wfi\"); }");
+                    self.line("__enter_safe_state(2U, 0U, 0U, 0U); /* typestate guard (§4.1/D07, audit A6) */");
                 }
                 Target::Host => {
                     // Host has no safe-sequence emission; a typestate violation is
@@ -1823,7 +1865,10 @@ impl CBackend {
         self.line("}");
         self.line("__fault_addr = __a; __fault_owner = __o; __fault_cfsr = __cfsr;");
         self.line("__fault_pc = __pc; __fault_site = __site; __fault_pending = 1U;");
-        self.line("for (;;) { /* halt; safe-state drive is a later phase (§5.6) */ }");
+        // Audit A6 (was: "safe-state drive is a later phase"): a Layer-3 fault
+        // now drives every device to its safe state and applies the declared
+        // §5.6 policy, carrying the decoded pc/addr/site into the .noinit latch.
+        self.line("__enter_safe_state(1U, __pc, __a, __site); /* Layer 3 → safe (§5.4/§5.6, audit A6) */");
         self.indent -= 1;
         self.line("}");
         // The HardFault vector target is a naked trampoline: recover the active
@@ -2198,6 +2243,12 @@ impl CBackend {
         self.line("while (dst < &_edata) { *dst++ = *src++; }");
         self.line("/* zero .bss */");
         self.line("for (dst = &_sbss; dst < &_ebss; ) { *dst++ = 0U; }");
+        self.line("/* §5.6 (audit A6): consult the .noinit fault latch from the previous boot */");
+        self.line("if (__latch_magic == 0x53414645UL) {");
+        self.line("    __fault_prev_kind = __latch_kind; __fault_prev_pc = __latch_pc;");
+        self.line("    __fault_prev_addr = __latch_addr; __fault_prev_site = __latch_site;");
+        self.line("    __latch_magic = 0U;");
+        self.line("}");
         // Enable the FPU (CP10/CP11 full access) before any float instruction runs
         // (§4.3, P6-8) — otherwise an FP op UsageFaults on Cortex-M4F.
         if module.fpu {
@@ -3138,6 +3189,9 @@ pub fn emit_linker_script(module: &SirModule) -> Result<String, String> {
     let _ = writeln!(s, "  _sidata = LOADADDR(.data);");
     let _ = writeln!(s, "  .data : {{ _sdata = .; *(.data*) _edata = .; }} > RAM AT > FLASH");
     let _ = writeln!(s, "  .bss  : {{ _sbss = .; *(.bss*) *(COMMON) _ebss = .; }} > RAM");
+    // §5.6 fault latch (audit A6): NOLOAD + outside _sbss.._ebss so startup
+    // neither loads nor zeroes it — it must survive a reset.
+    let _ = writeln!(s, "  .noinit (NOLOAD) : {{ . = ALIGN(4); *(.noinit) }} > RAM");
     // Freestanding firmware has no stack unwinder; drop ARM EHABI unwind tables
     // (the LLVM backend's `llc` emits `.ARM.exidx`, which would otherwise pull in
     // `__aeabi_unwind_cpp_pr0` — no libc here).  Harmless for the C backend too.
