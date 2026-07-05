@@ -758,8 +758,13 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       bounds-guarded get/set/len (OOB = defined 0/no-op, buffer-consistent until D6),
       RAM-budgeted, in the A13 concurrency graph, all three consumers (LLVM OOB
       store is a true no-op via double select). +5 tests; sim avg=25 ≡ Renode 0x19.
-- [ ] B6 `transfer(addr, tx: buffer, rx: buffer)` block-bus primitive (SIL-003) on the
-      i2c/spi interfaces + backends; per-register ops become sugar over it.
+- [x] B6 Block bus transfer — PR #130. buffer-typed op params by reference through
+      composition; std i2c read_block(addr, reg, rx: buffer, n) + CNT register;
+      BusXfer.block_rx; ONE suspension per frame on all three consumers (sim fill,
+      C/LLVM CNT-kick + capacity-clamped FIFO drain, mock serves the identical
+      0xB0+i pattern). Full-duplex transfer naming + real TWIM → C3. +4 tests; NEW
+      harness/bus_block.sh **Renode PASS** C+llvm (sum=1071 ≡ sim); bus battery
+      re-PASS. — **Cluster P8-B complete (6/6): the expressiveness floor is closed.**
 
 ### Cluster P8-C — honesty reconciliation
 - [ ] C1 CI: GitHub Actions running `cargo test` + hermetic codegen tests on push;

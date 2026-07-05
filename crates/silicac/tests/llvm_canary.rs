@@ -601,6 +601,7 @@ fn metal_yielding_reaction_emits_segment_machine_and_bus_irq() {
             propagate: true,
             fault_codes: vec!["nak".into()],
             code_dst: None,
+        block_rx: None,
         },
         SirStmt::Assign {
             target: SirPlace::Var("samples".into()),
@@ -664,6 +665,7 @@ fn metal_shared_bus_arbitrates_priority_ordered() {
         propagate: true,
         fault_codes: vec!["nak".into()],
         code_dst: None,
+        block_rx: None,
     };
     let mut m = module(vec![cell("sa", SirType::U32, 0), cell("sb", SirType::U32, 0)], vec![]);
     // Low-priority `every` (id 1, priority 1) and high-priority `on` (id 2, prio 2).
@@ -728,6 +730,7 @@ fn metal_single_consumer_bus_keeps_simple_owner_path() {
         propagate: true,
         fault_codes: vec!["nak".into()],
         code_dst: None,
+        block_rx: None,
     }]);
     rx.id = 1;
     rx.trigger = SirTrigger::EveryNs(1_000_000_000);
@@ -987,6 +990,7 @@ fn metal_deadline_and_watchdog_are_wired() {
             propagate: true,
             fault_codes: vec!["nak".into()],
             code_dst: None,
+        block_rx: None,
         },
         SirStmt::Assign {
             target: SirPlace::Var("samples".into()),
@@ -1458,6 +1462,7 @@ fn metal_sixty_four_bit_frame_temps_are_i64() {
             propagate: false,
             fault_codes: vec![],
             code_dst: None,
+        block_rx: None,
         },
         SirStmt::Assign { target: SirPlace::Var("ok".into()), value: SirExpr::Load("t0".into()) },
     ]);
@@ -1500,6 +1505,7 @@ fn metal_every_enabled_irq_line_has_a_priority_store() {
         propagate: true,
         fault_codes: vec!["nak".into()],
         code_dst: None,
+        block_rx: None,
     };
     let mut m = module(vec![cell("sa", SirType::U32, 0)], vec![]);
     let mut rx = reaction(vec![busxfer]);
@@ -1684,6 +1690,7 @@ fn metal_frame_temp_names_do_not_leak_into_later_reactions() {
         propagate: false,
         fault_codes: vec![],
         code_dst: None,
+        block_rx: None,
     };
     let mut m = module(vec![cell("out", SirType::U32, 0)], vec![]);
     // Yielding reaction 1 with local `x` crossing the yield.
@@ -1732,6 +1739,7 @@ fn metal_retry_clears_frame_temps() {
         propagate: true,
         fault_codes: vec!["nak".into()],
         code_dst: None,
+        block_rx: None,
     };
     let mut m = module(vec![cell("out", SirType::U32, 0)], vec![]);
     let mut rx = reaction(vec![

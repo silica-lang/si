@@ -205,6 +205,9 @@ enum Payload {
         /// this local (`0` = ok, `1 + i` = the i-th `fault_codes` entry) instead
         /// of disposing/swallowing the fault.  `None` = ordinary transaction.
         code_dst: Option<String>,
+        /// §3.5/SIL-003 (audit B6): block read — fill this buffer cell with
+        /// `len` bytes on successful completion (ONE suspension).
+        block_rx: Option<(String, u64)>,
         /// Declared fault codes, in order — maps a fault string to its index.
         fault_codes: Vec<String>,
     },
@@ -481,7 +484,18 @@ impl<'m> Sim<'m> {
                         kind: TraceKind::Fault { address: addr, diagnosis: decoded.diagnosis },
                     });
                 }
-                Payload::Resume { act, device, op, dst, propagate, outcome, code_dst, fault_codes } => {
+                Payload::Resume { act, device, op, dst, propagate, outcome, code_dst, fault_codes, block_rx } => {
+                    // §3.5/SIL-003 (audit B6): a successful block read fills the
+                    // buffer in one completion — the deterministic mock pattern
+                    // is (BUS_DATA + i) per byte, clamped to the buffer's cap.
+                    if let (Some((buf, len)), Ok(_)) = (&block_rx, &outcome) {
+                        if let Some(b) = self.buffers.get_mut(buf) {
+                            let n = (*len as usize).min(b.len());
+                            for (i, slot) in b.iter_mut().take(n).enumerate() {
+                                *slot = (BUS_DATA as u8).wrapping_add(i as u8);
+                            }
+                        }
+                    }
                     self.resume(act, device, op, dst, propagate, outcome, code_dst, fault_codes);
                 }
                 Payload::AwaitRecheck { act } => {
@@ -623,7 +637,7 @@ impl<'m> Sim<'m> {
                 return;
             }
             match &body[act.pc] {
-                SirStmt::BusXfer { device, op, args, dst, propagate, code_dst, fault_codes } => {
+                SirStmt::BusXfer { device, op, args, dst, propagate, code_dst, fault_codes, block_rx } => {
                     // §5.2 (P6-9) — a bus serves one transaction at a time.  Claim
                     // it only if free AND no strictly-higher-priority reaction is
                     // already waiting; otherwise join the waiter queue and suspend
@@ -645,6 +659,10 @@ impl<'m> Sim<'m> {
                     self.bus_busy.insert(*device, true);
                     let argvals: Vec<u64> = args.iter().map(|a| self.eval_expr(a, &act.locals)).collect();
                     let _ = argvals; // args drive a real controller on metal; the mock is value-fixed
+                    // §3.5/SIL-003 (audit B6): a block read's length, fixed at kick time.
+                    let block = block_rx
+                        .as_ref()
+                        .map(|(b, n)| (b.clone(), self.eval_expr(n, &act.locals)));
                     self.trace.push(TraceRecord {
                         at_ns: self.now,
                         kind: TraceKind::BusStart { device: *device, op: op.clone() },
@@ -671,6 +689,7 @@ impl<'m> Sim<'m> {
                                     outcome,
                                     code_dst: code_dst.clone(),
                                     fault_codes: fault_codes.clone(),
+                                    block_rx: block,
                                 },
                             });
                             return; // suspend — the scheduler runs other work meanwhile

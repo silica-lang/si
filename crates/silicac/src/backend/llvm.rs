@@ -1316,7 +1316,7 @@ impl LlvmBackend {
                     self.inst("ret void");
                     self.label(&bodyl);
                 }
-                if let Some(SirStmt::BusXfer { device, op, dst, propagate, code_dst, fault_codes, .. }) = segs[i - 1].1 {
+                if let Some(SirStmt::BusXfer { device, op, dst, propagate, code_dst, fault_codes, block_rx, .. }) = segs[i - 1].1 {
                     // P6-9: a granted waiter re-enters here — if it was waiting
                     // (never kicked), retry the prior segment's kick now that the
                     // bus is free, instead of decoding a result that never came.
@@ -1338,7 +1338,7 @@ impl LlvmBackend {
                         let cref = self.var_ptr(code, true);
                         self.emit_bus_resume_match(*device, op, &dref, &cref, fault_codes, &prefix);
                     } else {
-                        self.emit_bus_resume(*device, op, &dref, &prefix);
+                        self.emit_bus_resume(*device, op, &dref, &prefix, block_rx);
                         if *propagate {
                             let f = self.fresh();
                             self.inst(&format!("{} = load volatile i32, ptr @{}faulted", f, prefix));
@@ -1362,7 +1362,7 @@ impl LlvmBackend {
             }
             // Terminate: kick the next transaction (suspend on bus), arm the await
             // (suspend until the TIMER2 tick), or complete (tail).
-            if let Some(SirStmt::BusXfer { device, op, args, .. }) = xfer {
+            if let Some(SirStmt::BusXfer { device, op, args, block_rx, .. }) = xfer {
                 if let Some(kl) = kick_labels[i].clone() {
                     // P6-9 contended bus: claim only if free + no higher-priority
                     // waiter; else record as a waiter and suspend.  The kick label
@@ -1391,7 +1391,7 @@ impl LlvmBackend {
                     let dowait = self.fresh_label("wait");
                     self.inst(&format!("br i1 {}, label %{}, label %{}", claim, doclaim, dowait));
                     self.label(&doclaim);
-                    self.emit_bus_kick(*device, op, args, n);
+                    self.emit_bus_kick(*device, op, args, n, block_rx);
                     self.inst(&format!("store volatile i32 0, ptr @__bus_waiting_{}", n));
                     self.inst(&format!("store volatile i32 {}, ptr @{}state", i + 1, prefix));
                     self.m_asm("dmb 0xf", "claim state committed before lowering the mask");
@@ -1404,7 +1404,7 @@ impl LlvmBackend {
                     self.inst(&format!("call void asm sideeffect \"msr basepri, $0\", \"r,~{{memory}}\"(i32 {})", bp_saved));
                     self.inst("ret void");
                 } else {
-                    self.emit_bus_kick(*device, op, args, n);
+                    self.emit_bus_kick(*device, op, args, n, block_rx);
                     self.inst(&format!("store volatile i32 {}, ptr @{}state", i + 1, prefix));
                     self.inst("ret void");
                 }
@@ -1502,12 +1502,12 @@ impl LlvmBackend {
         cond
     }
 
-    fn emit_bus_kick(&mut self, device: usize, op: &str, args: &[SirExpr], n: usize) {
+    fn emit_bus_kick(&mut self, device: usize, op: &str, args: &[SirExpr], n: usize, block_rx: &Option<(String, Box<SirExpr>)>) {
         let Some((cr, _sr, sa, ra, dr)) = self.bus_regs(device) else {
             self.inst(&format!("; unsupported: bus device {} missing CR/SR/SA/RA/DR", device));
             return;
         };
-        let is_read = op == "read_reg";
+        let is_read = op == "read_reg" || op == "read_block";
         let a0 = args.first().map(|a| self.emit_expr(a, 32)).unwrap_or_else(|| "0".into());
         let a1 = args.get(1).map(|a| self.emit_expr(a, 32)).unwrap_or_else(|| "0".into());
         let a2 = args.get(2).map(|a| self.emit_expr(a, 32));
@@ -1522,6 +1522,17 @@ impl LlvmBackend {
             self.inst(&format!("{} = inttoptr i64 {} to ptr", p_dr, dr));
             self.inst(&format!("store volatile i32 {}, ptr {} ; DR (write)", v, p_dr));
         }
+        // §3.5/SIL-003 (audit B6): a block read programs CNT before the kick.
+        if let Some((_, len)) = block_rx {
+            if let Some(cnt) = self.bus_cnt(device) {
+                let lv = self.emit_expr(len, 32);
+                let p_cnt = self.fresh();
+                self.inst(&format!("{} = inttoptr i64 {} to ptr", p_cnt, cnt));
+                self.inst(&format!("store volatile i32 {}, ptr {} ; CNT (block, audit B6)", lv, p_cnt));
+            } else {
+                self.inst(&format!("; error: bus device {} has no CNT register for a block read", device));
+            }
+        }
         self.m_asm("dmb 0xf", "arm: operands before CR kick");
         let kick = if is_read { 3 } else { 1 }; // START | (DIR_RD for read)
         let p_cr = self.fresh();
@@ -1535,7 +1546,12 @@ impl LlvmBackend {
 
     /// Bus resume: read SR; on done+!err set `dst` (DR for reads, else 0), else
     /// flag `faulted`.  `dst_ptr` is the frame-global pointer operand.
-    fn emit_bus_resume(&mut self, device: usize, op: &str, dst_ptr: &str, prefix: &str) {
+    /// The controller's optional CNT (block length) register (audit B6).
+    fn bus_cnt(&self, device: usize) -> Option<u64> {
+        self.device_regs.get(&device).and_then(|r| r.get("CNT")).copied()
+    }
+
+    fn emit_bus_resume(&mut self, device: usize, op: &str, dst_ptr: &str, prefix: &str, block_rx: &Option<(String, Box<SirExpr>)>) {
         let Some((_cr, sr, _sa, _ra, dr)) = self.bus_regs(device) else {
             self.inst(&format!("; unsupported: bus device {} missing regs", device));
             return;
@@ -1560,7 +1576,47 @@ impl LlvmBackend {
         let contl = self.fresh_label("rcont");
         self.inst(&format!("br i1 {}, label %{}, label %{}", ok, okl, badl));
         self.label(&okl);
-        if is_read {
+        if let Some((buf, len)) = block_rx {
+            // §3.5/SIL-003 (audit B6): drain CNT bytes into the buffer in ONE
+            // completion, bounded by the buffer's capacity.
+            let cap = self.buffer_info.get(buf).copied().unwrap_or(0);
+            let lv = self.emit_expr(len, 32);
+            let bounded = self.fresh();
+            self.inst(&format!("{} = icmp ult i32 {}, {}", bounded, lv, cap));
+            let nclamped = self.fresh();
+            self.inst(&format!("{} = select i1 {}, i32 {}, i32 {}", nclamped, bounded, lv, cap));
+            let iv = self.fresh();
+            self.inst(&format!("{} = alloca i32", iv));
+            self.inst(&format!("store i32 0, ptr {}", iv));
+            let bh = self.fresh_label("blkhead");
+            let bb = self.fresh_label("blkbody");
+            let bd = self.fresh_label("blkdone");
+            self.inst(&format!("br label %{}", bh));
+            self.label(&bh);
+            let i0 = self.fresh();
+            self.inst(&format!("{} = load i32, ptr {}", i0, iv));
+            let more = self.fresh();
+            self.inst(&format!("{} = icmp ult i32 {}, {}", more, i0, nclamped));
+            self.inst(&format!("br i1 {}, label %{}, label %{}", more, bb, bd));
+            self.label(&bb);
+            let pdr = self.fresh();
+            self.inst(&format!("{} = inttoptr i64 {} to ptr", pdr, dr));
+            let byte = self.fresh();
+            self.inst(&format!("{} = load volatile i32, ptr {} ; DR (FIFO pop)", byte, pdr));
+            let b8 = self.fresh();
+            self.inst(&format!("{} = trunc i32 {} to i8", b8, byte));
+            let i64x = self.fresh();
+            self.inst(&format!("{} = zext i32 {} to i64", i64x, i0));
+            let slot = self.fresh();
+            self.inst(&format!("{} = getelementptr [{} x i8], ptr @__buf_{}, i64 0, i64 {}", slot, cap.max(1), buf, i64x));
+            self.inst(&format!("store i8 {}, ptr {}", b8, slot));
+            let i1x = self.fresh();
+            self.inst(&format!("{} = add i32 {}, 1", i1x, i0));
+            self.inst(&format!("store i32 {}, ptr {}", i1x, iv));
+            self.inst(&format!("br label %{}", bh));
+            self.label(&bd);
+            self.inst(&format!("store i32 0, ptr {}", dst_ptr));
+        } else if is_read {
             let pdr = self.fresh();
             self.inst(&format!("{} = inttoptr i64 {} to ptr", pdr, dr));
             let v = self.fresh();
