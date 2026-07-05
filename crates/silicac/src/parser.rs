@@ -135,6 +135,22 @@ impl Parser {
 
     fn parse_item(&mut self) -> Result<Item, ParseError> {
         match self.peek() {
+            Some(Token::KwConst) => {
+                // `const NAME [: type] = <const-expr>` (§4.7, audit B3).
+                let start = self.current_span().start;
+                self.advance();
+                let name = self.eat_ident()?;
+                let ty = if self.peek() == Some(&Token::Colon) {
+                    self.advance();
+                    Some(self.parse_type()?)
+                } else {
+                    None
+                };
+                self.eat(&Token::Eq)?;
+                let init = self.parse_expr()?;
+                self.eat_optional_semi();
+                Ok(Item::Const(ConstDecl { name, ty, init, span: Span::new(start, self.prev_span().end) }))
+            }
             Some(Token::KwProgram) => Ok(Item::Program(self.parse_program()?)),
             Some(Token::KwDevice) => Ok(Item::Device(self.parse_device()?)),
             Some(Token::KwBoard) => Ok(Item::Board(self.parse_board()?)),

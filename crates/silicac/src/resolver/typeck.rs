@@ -23,7 +23,11 @@ impl Resolver {
             }
             ExprKind::Ident(id) => match scope.lookup(&id.name) {
                 Some(Binding::Local(_, t)) | Some(Binding::Cell(_, t)) => sirtype_time_kind(t),
-                _ => TimeKind::Scalar,
+                // §4.7 (audit B3): a duration `const` reads as a duration.
+                _ => match self.const_defs.get(&id.name) {
+                    Some(super::ConstDef::Duration(_)) => TimeKind::Duration,
+                    _ => TimeKind::Scalar,
+                },
             },
             ExprKind::DurationLit(_) => TimeKind::Duration,
             ExprKind::BinOp { op, lhs, rhs } => {

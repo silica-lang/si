@@ -168,8 +168,14 @@ throughout the document; every snippet is meant to parse under it.
 > implemented**: both bounds are compile-time constants (trip count static — WCET = count ×
 > body, stack unaffected, ≤ 65536 trips), the induction variable is body-scoped fresh storage,
 > the body may not suspend, and a `become` in a ≥1-trip body counts as unconditional (a
-> zero-trip body's facts are discarded).  `const`/`fn`/arrays follow as B3–B5.
-> `examples/if_else.si`, `examples/for_loop.si`, `tests/if_else.rs`, `tests/for_loop.rs`.
+> zero-trip body's facts are discarded).  **B3 `const` items are implemented** (§4.7):
+> top-level named compile-time constants — int / bool / duration / fixed-point decimal —
+> folded at resolve time in declaration order (consts may reference earlier consts), usable in
+> expressions, `for` bounds, and config/`where` environments, with duplicate/hazard/range
+> diagnostics; a decimal const scales at its use site exactly like the literal.  The std
+> `bme280` now names its I²C address, register, and calibration constants (the audit's
+> flagship magic-number complaint).  `fn`/arrays follow as B4–B5.
+> `examples/if_else.si`, `examples/for_loop.si`, `examples/const_items.si` + matching tests.
 
 > **Front-end robustness (audit 2026-07-04 A9).** The lexer and parser are panic-clean on
 > adversarial source: literal scaling (durations, sizes, frequencies, fixed-point fractions) is

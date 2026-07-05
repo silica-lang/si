@@ -28,6 +28,19 @@ use crate::sir::*;
 mod lower;
 use lower::*;
 
+/// §4.7 (audit B3): the folded value of a top-level `const`.
+#[derive(Debug, Clone, Copy)]
+enum ConstDef {
+    Int(u64),
+    Bool(bool),
+    /// Duration in ns — enters `const_eval` envs as an ns integer and carries
+    /// `TimeKind::Duration` in expressions.
+    Duration(u64),
+    /// A fixed-point decimal literal: folds at each use site in the enclosing
+    /// scale, exactly like writing the literal in place.
+    Fixed { mantissa: u64, scale: u32 },
+}
+
 /// The typecheck pass (audit #35 P7-9b): the per-value/statement semantic gates
 /// (time-kind + value-type checking) as `Resolver` methods in their own file,
 /// behind the P7-9a lowering boundary.
@@ -182,6 +195,10 @@ pub struct Resolver {
     saw_safe_policy: bool,
     /// §5.6 (audit A6): the declared post-safe-state policy (default Hold).
     safe_policy: SirSafePolicy,
+    /// §4.7 (audit B3): top-level `const` definitions, folded in declaration
+    /// order.  Int/Bool/Duration feed `const_eval` environments; Fixed folds
+    /// at each use site in the enclosing fixed-point scale (like a literal).
+    const_defs: HashMap<String, ConstDef>,
     /// §4.1/D07 persistent typestate (audit #35 P2-2): device id → the state
     /// established during `on sys.start` (the boot-time, runs-first state writer).
     /// Non-`sys.start` reactions are seeded with this instead of starting from the
@@ -276,6 +293,7 @@ impl Resolver {
             local_types: HashMap::new(),
             saw_safe_policy: false,
             safe_policy: SirSafePolicy::default(),
+            const_defs: HashMap::new(),
             persistent_states: HashMap::new(),
             inlining: Vec::new(),
             pending_match_code: None,
@@ -306,6 +324,19 @@ impl Resolver {
             boards_built: HashMap::new(),
             reported_type_spans: std::collections::HashSet::new(),
         }
+    }
+
+    /// §4.7 (audit B3): the `const_eval` environment of folded constants —
+    /// ints, bools, and durations (as ns integers).
+    fn const_env(&self) -> HashMap<String, ConstVal> {
+        self.const_defs
+            .iter()
+            .filter_map(|(n, d)| match d {
+                ConstDef::Int(v) | ConstDef::Duration(v) => Some((n.clone(), ConstVal::Int(*v))),
+                ConstDef::Bool(b) => Some((n.clone(), ConstVal::Bool(*b))),
+                ConstDef::Fixed { .. } => None,
+            })
+            .collect()
     }
 
     fn err(&mut self, span: Span, msg: impl Into<String>) {
@@ -354,6 +385,54 @@ impl Resolver {
                     }
                 }
                 _ => {}
+            }
+        }
+
+        // ── §4.7 (audit B3): fold top-level `const` items, in order — later
+        //    consts may reference earlier ones. ──
+        for item in &module.items {
+            if let Item::Const(c) = item {
+                let name = c.name.name.clone();
+                self.check_ident_hazard(&name, c.name.span);
+                if self.const_defs.contains_key(&name) {
+                    self.err(c.name.span, format!("duplicate const '{name}' (audit A12)"));
+                    continue;
+                }
+                // Int/Bool (through arithmetic over earlier consts) first…
+                let env = self.const_env();
+                let def = match const_eval(&c.init, &env) {
+                    Some(ConstVal::Int(n)) => {
+                        // A plain duration literal keeps its time kind.
+                        if matches!(c.init.kind, ExprKind::DurationLit(_)) {
+                            Some(ConstDef::Duration(n))
+                        } else {
+                            Some(ConstDef::Int(n))
+                        }
+                    }
+                    Some(ConstVal::Bool(b)) => Some(ConstDef::Bool(b)),
+                    // …then the literal kinds const_eval doesn't model.
+                    None => match &c.init.kind {
+                        ExprKind::FixedLit(m, sc) => Some(ConstDef::Fixed { mantissa: *m, scale: *sc }),
+                        _ => None,
+                    },
+                };
+                match def {
+                    Some(d) => {
+                        if let (Some(t), ConstDef::Int(n)) = (&c.ty, &d) {
+                            let ann = self.resolve_type_expr_checked(t);
+                            self.check_literal_range(
+                                sirtype_valtype(&ann),
+                                &Expr { kind: ExprKind::IntLit(*n), span: c.init.span },
+                                c.init.span,
+                            );
+                        }
+                        self.const_defs.insert(name, d);
+                    }
+                    None => self.err(
+                        c.init.span,
+                        format!("const '{name}' must have a compile-time-constant initialiser (int/bool/duration/decimal; §4.7, audit B3)"),
+                    ),
+                }
             }
         }
 
@@ -1958,7 +2037,7 @@ impl Resolver {
                 // Audit B2: a statically-bounded loop.  Both bounds must fold
                 // at compile time — the trip count is exact, so WCET is
                 // count × body and the stack bound is unaffected.
-                let env: HashMap<String, ConstVal> = HashMap::new();
+                let env: HashMap<String, ConstVal> = self.const_env();
                 let fold = |e: &Expr, this: &mut Self, what: &str| -> Option<u64> {
                     match const_eval(e, &env) {
                         Some(ConstVal::Int(n)) => Some(n),
@@ -3102,6 +3181,22 @@ impl Resolver {
                     reg_load(ri, full_mask(ri.width), 0, ri.access)
                 }
                 _ => {
+                    // §4.7 (audit B3): a folded `const` reads like the literal
+                    // it names — Int respects a float context, Fixed folds at
+                    // the enclosing scale.
+                    if let Some(def) = self.const_defs.get(&ident.name).copied() {
+                        return match def {
+                            ConstDef::Int(n) => match self.arith_float {
+                                Some(w) => SirExpr::FloatLit { bits: float_bits(n as f64, w), width: w },
+                                None => SirExpr::U64(n),
+                            },
+                            ConstDef::Duration(ns) => SirExpr::U64(ns),
+                            ConstDef::Bool(b) => SirExpr::Bool(b),
+                            ConstDef::Fixed { mantissa, scale } => {
+                                SirExpr::U64(self.fixed_lit_raw(mantissa, scale))
+                            }
+                        };
+                    }
                     self.err(ident.span, format!("undefined variable '{}'", ident.name));
                     SirExpr::Load(ident.name.clone())
                 }
