@@ -7,7 +7,8 @@
 > File extension: `.si`. Status: early but substantial — the reactive core, composed
 > devices on buses, and the full numeric/fault/typestate surface run in a deterministic
 > simulator **and** on real hardware (nRF52840), through **two independent backends** (C
-> and LLVM) that are held to byte-for-byte `sim ≡ metal` parity in Renode.
+> and LLVM) that are held to behavioral `sim ≡ metal` parity in Renode — per-feature gates
+> against real peripheral models (nRF52840 TWI, watchdog, GPIOTE, timers), run in CI nightly.
 
 Silica is a programming language for microcontrollers. Its semantics are built from hardware
 concepts — devices, registers, interrupts, time, resources, and capabilities — rather than the

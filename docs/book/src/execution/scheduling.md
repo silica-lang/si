@@ -65,8 +65,10 @@ execution trace. A periodic reaction that occasionally runs long does not silent
 
 ## The run loop
 
-Putting it together, the generated event loop is small and predictable: it waits for an event,
-dispatches the highest-priority runnable reaction, lets it run to completion or yield, and
-returns to idle. Because the reaction-to-cell access graph and the priority of every reaction are
+Putting it together, the host/simulator event loop is small and predictable: it waits for an
+event, dispatches the highest-priority runnable reaction, lets it run to completion or yield,
+and returns to idle.  On metal there is no dispatcher loop at all — each reaction runs directly
+in its NVIC interrupt context and hardware preemption IS the priority scheduling; the idle loop
+only sleeps (`wfi`) and feeds the watchdog on clean returns. Because the reaction-to-cell access graph and the priority of every reaction are
 known statically, the loop can insert exactly the critical sections it needs (see
 [atomicity & interrupt-safety](atomicity.md)) and nothing more.
