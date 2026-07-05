@@ -14,7 +14,11 @@ controller *provides* and downstream devices `needs`. See
 [Devices & Interfaces](../types/devices.md) for interfaces and capabilities in
 general.
 
-```si
+```si-sketch
+// (design sketch: `type` aliases, `u7`, and full-duplex `transfer(tx, rx)` are
+// not yet implemented.  The shipped std interface has read_reg/write_reg and
+// the block primitive `read_block(addr, reg, rx: buffer, n)` — one suspension
+// per frame.)
 interface i2c {
   type address = u7
   // Block transfer is the primitive: ONE yield wraps an entire DMA/FIFO transaction.
@@ -44,7 +48,9 @@ sensor's *remote* register addresses, passed as `reg` arguments over the bus, no
 local MMIO. (`ctrl_bits()` and `compensate()` are pure compile-time / fixed-point
 helpers.)
 
-```si
+```si-sketch
+// (design sketch: interface-scoped types and needs-defaults are not yet
+// implemented — std/bme280.si is the compilable version.)
 device bme280 implements sensor {
   needs {
     bus  : i2c

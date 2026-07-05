@@ -9,7 +9,9 @@ use to edit a program's graph; the two goals collapse into one mechanism.
 
 ## The shape of an overlay
 
-```si
+```si-sketch
+// (design sketch: `extend` is parsed but deliberately rejected — only
+// `set`/`remove` are implemented.)
 overlay tune_uart for board.nucleo_f401re {
   set    usart2.config.baud = 9_600
   extend usart2.needs { dma_tx = soc.dma1.stream6 }

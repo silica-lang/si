@@ -38,10 +38,10 @@ press toggles the *same* state.
 
 ```si
 program blink {
-  use board nucleo_f401re as board
+  use board nucleo_f401re as nucleo
 
-  let led    = board.led_user
-  let button = board.btn_user
+  let led    = nucleo.led_user
+  let button = nucleo.btn_user
 
   cell lit : bool = false           // shared state
 

@@ -261,7 +261,10 @@ A *leaf* device is backed directly by memory-mapped registers. It declares four 
 other devices), and `ops` (capabilities = verbs, guarded by `when` state) — plus an optional state
 set and a `safe_state`.
 
-```si
+```si-sketch
+// (design sketch: `enum` config values, `where … in` ranges, `comptime`, and
+// `pin_group` are not yet implemented — see §12 status.  The regs/ops/typestate
+// shape IS the implemented device grammar.)
 device uart implements byte_sink, byte_source {
   regs {
     SR  : reg32 at 0x00 access ro { txe: bit[7], rxne: bit[5], busy: bit[3] }   // status: read-only
@@ -392,10 +395,10 @@ semaphores, no manual RTOS plumbing.
 
 ```si
 program blink {
-  use board nucleo_f401re as board
+  use board nucleo_f401re as nucleo
 
-  let led    = board.led_user
-  let button = board.btn_user
+  let led    = nucleo.led_user
+  let button = nucleo.btn_user
 
   cell lit : bool = false           // shared state, see §5.5 for atomicity
 
@@ -427,7 +430,12 @@ surface (composed)**. The recursion bottoms out at a leaf whose ops touch MMIO.
 Buses are **interfaces** — a named set of ops with semantics — that concrete controllers
 *provide* and downstream devices `needs`:
 
-```si
+```si-sketch
+// (design sketch: `type` aliases, `u7`, and full-duplex `transfer(tx, rx)` are
+// not yet implemented.  The shipped std interface (std/i2c.si) has
+// read_reg/write_reg and the B6 block primitive `read_block(addr, reg,
+// rx: buffer, n)` — one suspension per frame; full-duplex `transfer` lands
+// with the real controller bodies, P8-C3.)
 interface i2c {
   type address = u7
   // Block transfer is the primitive: ONE yield wraps an entire DMA/FIFO transaction (SIL-003).
@@ -453,7 +461,11 @@ A sensor is a *composed* device that `needs` something providing `i2c` — it ha
 `REG_*` names below are the sensor's *remote* register addresses passed as `reg` arguments over the
 bus, **not** local MMIO; `ctrl_bits()`/`compensate()` are pure `comptime`/fixed-point helpers, §4.7):
 
-```si
+```si-sketch
+// (design sketch: interface-scoped types (`i2c.address`), needs-defaults, and
+// `oversample in 1..=16` constraints are not yet implemented.  The shipped
+// std/bme280.si is the compilable version: named consts (B3), fixed-point
+// compensation, `?` fault propagation.)
 device bme280 implements sensor {
   needs {
     bus  : i2c
@@ -529,7 +541,9 @@ Overlays are **typed structured edits** (`set`, `extend`, `remove`) over named e
 text or fragment merges. This is simultaneously the Devicetree-overlay replacement **and** the
 agentic graph-edit surface. The two goals collapse into one mechanism.
 
-```si
+```si-sketch
+// (design sketch: `extend` is parsed but deliberately rejected — only
+// `set`/`remove` are implemented; see the §3.6 status note.)
 overlay tune_uart for board.nucleo_f401re {
   set    usart2.config.baud = 9_600
   extend usart2.needs { dma_tx = soc.dma1.stream6 }
@@ -896,14 +910,14 @@ op read_temp() when ready -> fixed<16,16> or fault yields {
 }
 ```
 
-**Faults are opaque.** There is **one** `fault` type with a queryable `code` inside, not a typed
-error zoo:
+**Faults are opaque.** There is **one** `fault` type with a `code` inside — dispatched by a
+`match` arm per declared code, not a typed error zoo:
 
 ```si
 match usart2.write(b) {
-  ok                -> { }
-  fault f if f.code == timeout -> retry_later()
-  fault f           -> escalate(f)
+  ok            => { }                            // success (bind a result with `ok v =>`)
+  fault timeout => { retries = retries + 1 }      // one arm per *declared* code
+  _             => { }                            // catch-all for the remaining codes
 }
 ```
 

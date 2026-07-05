@@ -13,7 +13,10 @@ constraints), `needs` (typed wiring to other devices), and `ops` (its
 capabilities, guarded by `when` state) — plus an optional state set and a
 `safe_state`.
 
-```si
+```si-sketch
+// (design sketch: `enum` config values, `where … in` ranges, `comptime`, and
+// `pin_group` are not yet implemented. The regs/ops/typestate shape IS the
+// implemented device grammar.)
 device uart implements byte_sink, byte_source {
   regs {
     SR  : reg32 at 0x00 access ro { txe: bit[7], rxne: bit[5], busy: bit[3] }   // status: read-only
@@ -152,10 +155,10 @@ actually lives.
 
 ```si
 program blink {
-  use board nucleo_f401re as board
+  use board nucleo_f401re as nucleo
 
-  let led    = board.led_user
-  let button = board.btn_user
+  let led    = nucleo.led_user
+  let button = nucleo.btn_user
 
   cell lit : bool = false           // shared state
 
