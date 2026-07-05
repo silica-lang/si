@@ -838,3 +838,48 @@ fn early_exit_dispositions_restore_basepri() {
     let unwind_pos = src.find(unwind).expect("unwind restore present");
     assert!(unwind_pos < skip_pos, "unwind must precede the skip return:\n{src}");
 }
+
+#[test]
+fn contended_bus_claim_runs_under_a_basepri_ceiling() {
+    // Audit A3: contenders execute in different-priority ISRs, so the
+    // check-then-kick claim was a TOCTOU race — a preemptor could claim and
+    // kick between the check and the kick, corrupting the in-flight
+    // SA/RA/DR/CR programming.  The claim→kick→owner-assign (and the waiter
+    // record) must run under a conditional BASEPRI ceiling, restored on both
+    // exits.
+    let sir = compile(
+        r#"
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+  gpio0 : nrf_gpio at 0x5000_0000
+  i2c0  : i2c_controller at 0x4000_3000 { needs { clock = soc.sysclk } }
+  env_a : bme280 { needs { bus = i2c0 } }
+  env_b : bme280 { needs { bus = i2c0 } }
+  btn   : nrf_gpio.pin = gpio0.pin(11) as input pulling up
+}
+program app {
+  use board demo as b
+  let sensor_a = b.env_a
+  let sensor_b = b.env_b
+  let button   = b.btn
+  cell sa : u32 = 0
+  cell sb : u32 = 0
+  every 1000ms { let t = sensor_a.read_temp()?   sa = sa + 1 }
+  on button.falling { let t = sensor_b.read_temp()?   sb = sb + 1 }
+}
+"#,
+    );
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
+    assert!(src.contains("bus-claim critical"), "claim critical marker:\n{src}");
+    assert!(src.contains("__set_BASEPRI_MAX("), "conditional ceiling raise:\n{src}");
+    // Both exits restore the saved mask before returning.
+    for exit in ["return; /* claimed the bus (§5.2/P6-9) */", "return; /* bus busy — wait for a grant (§5.2/P6-9) */"] {
+        for (i, _) in src.match_indices(exit) {
+            let before = &src[i.saturating_sub(200)..i];
+            assert!(
+                before.contains("__set_BASEPRI(__bp_bus)"),
+                "exit `{exit}` must restore BASEPRI first:\n{before}"
+            );
+        }
+    }
+}

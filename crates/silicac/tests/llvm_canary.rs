@@ -703,6 +703,10 @@ fn metal_shared_bus_arbitrates_priority_ordered() {
     // A waiting reaction records itself (store 1) and, when granted, clears the flag
     // (store 0) and retries its kick.
     assert!(ll.contains("store i32 1, ptr @__bus_waiting_1") || ll.contains("store i32 1, ptr @__bus_waiting_2"), "no waiter record:\n{}", ll);
+    // Audit A3: the whole claim→kick→owner-assign runs under a conditional
+    // BASEPRI ceiling (TOCTOU closed), and both exits restore the saved mask.
+    assert!(ll.contains("msr basepri_max"), "claim must raise a conditional ceiling (audit A3):\n{}", ll);
+    assert!(ll.contains("bus-claim ceiling (audit A3)"), "claim ceiling marker:\n{}", ll);
     // The IRQ handler grants a freed bus, highest-priority first: it resumes both
     // contenders' dispatchers from the grant chain.
     assert!(ll.contains("call void @__react_1_run()"), "grant must reach reaction 1:\n{}", ll);

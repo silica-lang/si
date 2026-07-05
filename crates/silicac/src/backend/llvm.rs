@@ -1233,8 +1233,25 @@ impl LlvmBackend {
                     // P6-9 contended bus: claim only if free + no higher-priority
                     // waiter; else record as a waiter and suspend.  The kick label
                     // is the re-entry point a grant jumps back to.
+                    //
+                    // Audit A3: claim→kick→owner-assign (or the waiter record)
+                    // runs under a BASEPRI ceiling at the contenders' max
+                    // priority — an unmasked check-then-kick is a TOCTOU race
+                    // across the contenders' ISRs.  `basepri_max` raises
+                    // conditionally (never loosens a tighter outer mask); both
+                    // exits restore the saved mask before `ret`.
+                    let ceiling = self.bus_contenders[device]
+                        .iter()
+                        .map(|&(_, p)| p)
+                        .max()
+                        .unwrap_or(0);
+                    let bp = basepri_byte(ceiling, self.max_priority);
                     self.inst(&format!("br label %{}", kl));
                     self.label(&kl);
+                    let bp_saved = self.fresh();
+                    self.inst(&format!("{} = call i32 asm sideeffect \"mrs $0, basepri\", \"=r\"()", bp_saved));
+                    self.inst(&format!("call void asm sideeffect \"msr basepri_max, $0\", \"r,~{{memory}}\"(i32 {}) ; bus-claim ceiling (audit A3)", bp));
+                    self.m_asm("isb 0xf", "ceiling live before the claim check (§5.5)");
                     let claim = self.emit_bus_claim_cond(*device, n);
                     let doclaim = self.fresh_label("claim");
                     let dowait = self.fresh_label("wait");
@@ -1243,10 +1260,14 @@ impl LlvmBackend {
                     self.emit_bus_kick(*device, op, args, n);
                     self.inst(&format!("store i32 0, ptr @__bus_waiting_{}", n));
                     self.inst(&format!("store i32 {}, ptr @{}state", i + 1, prefix));
+                    self.m_asm("dmb 0xf", "claim state committed before lowering the mask");
+                    self.inst(&format!("call void asm sideeffect \"msr basepri, $0\", \"r,~{{memory}}\"(i32 {})", bp_saved));
                     self.inst("ret void");
                     self.label(&dowait);
                     self.inst(&format!("store i32 1, ptr @__bus_waiting_{}", n));
                     self.inst(&format!("store i32 {}, ptr @{}state", i + 1, prefix));
+                    self.m_asm("dmb 0xf", "wait state committed before lowering the mask");
+                    self.inst(&format!("call void asm sideeffect \"msr basepri, $0\", \"r,~{{memory}}\"(i32 {})", bp_saved));
                     self.inst("ret void");
                 } else {
                     self.emit_bus_kick(*device, op, args, n);

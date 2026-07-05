@@ -1352,7 +1352,12 @@ checked in §10's foreclosure audit (LLVM, FFI, multicore all remain reachable).
 > - **Yields & buses:** a yielding (bus) reaction → an IRQ-driven segment state machine with
 >   cross-yield temps + `__state`/`__retry`/`__faulted` as module globals; `@__BUS_IRQHandler`
 >   resumes the owner; **multi-consumer arbitration** (a bounded per-bus waiter queue, priority-
->   ordered, gated on contention) mirrors the simulator oracle.
+>   ordered, gated on contention) mirrors the simulator oracle. **Claim atomicity (audit
+>   2026-07-04 A3):** the claim→kick→owner-assign (and the waiter record) runs under a
+>   conditional BASEPRI ceiling (`basepri_max`) at the contenders' max priority on both
+>   backends — the unmasked check-then-kick was a TOCTOU race across the contenders' ISRs —
+>   with the saved mask restored on every exit. Equal-priority grants tie-break to the
+>   **lowest reaction id** on all three consumers (the sim previously used arrival order).
 > - **Time, deadlines, watchdog:** `now()` reads a **TIMER2** uptime counter at 1 µs (CAPTURE channel
 >   + a software wrap high word; SysTick is retired). The same TIMER2 1 ms tick runs the
 >   `within`-deadline and `await` re-check countdowns and serves as the watchdog wake; the idle loop
