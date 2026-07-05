@@ -742,8 +742,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       three consumers, fresh body-scoped induction storage, no suspension in bodies,
       exact typestate handling (≥1-trip = unconditional; zero-trip discards). +7
       tests; sim=16 ≡ Renode 0x10 live parity; metal_vs_sim re-PASS.
-- [ ] B3 `const` items + comptime folding through them; replace `std/bme280.si` magic
-      numbers with named constants.
+- [x] B3 `const` items — PR #127. Top-level `const NAME [: type] = expr`: int/bool/
+      duration/fixed-decimal kinds, declaration-order folding (consts reference
+      consts), usable in expressions + for-bounds + config/where envs, with dup/
+      hazard/range diagnostics; fixed consts scale at the use site like literals.
+      std bme280 names ADDR/REG_TEMP/T0/SPAN (bit-identical, 25.00°C pinned). +7
+      tests; bus_parity + fixed_metal re-PASS.
 - [ ] B4 Pure `fn` (non-yielding, non-register-touching first); SIR-level functions or
       cached inlining (relieves M7's multiplicative inlining).
 - [ ] B5 Fixed-size arrays + non-scalar container element types.
