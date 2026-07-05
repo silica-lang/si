@@ -290,6 +290,9 @@ pub enum SirStmt {
     /// `buffer.set(i, v)` (§5.3, P7-5a): write byte `value` at `index`; an
     /// out-of-range index is a defined no-op (bounded access, never UB).
     BufferSet { buffer: String, index: SirExpr, value: SirExpr },
+    /// `array.set(i, v)` (§5.3, audit B5): element-typed bounded store; an
+    /// out-of-range index is a defined no-op (never UB).
+    ArraySet { arr: String, index: SirExpr, value: SirExpr },
     /// `let h = pool.alloc()` (§5.3, P7-5b): claim a free slot into `dst`, or the
     /// exhausted sentinel (`cap`) if the pool is full — a defined, bounded alloc.
     PoolAlloc { pool: String, dst: String },
@@ -477,6 +480,8 @@ pub enum SirExpr {
     RingFull(String),
     /// `buffer.get(i)` (§5.3, P7-5a): read the byte at `index` (0 if out of range).
     BufferGet { buffer: String, index: Box<SirExpr> },
+    /// `array.get(i)` (§5.3, audit B5): bounded element read (0 out of range).
+    ArrayGet { arr: String, index: Box<SirExpr>, elem_bits: u8 },
     /// `buffer.len` (§5.3, P7-5a): the buffer's fixed capacity `N` in bytes.
     BufferLen(String),
     /// `pool.get(h)` (§5.3, P7-5b): read allocated slot `handle` (0 if out of
@@ -576,6 +581,9 @@ pub enum SirType {
     /// P7-5a): exactly `bytes` bytes of statically-allocated storage with
     /// bounds-guarded byte access (`.set(i,v)`/`.get(i)`/`.len`).
     Buffer { bytes: u32 },
+    /// `array<T, N>` (§5.3, audit B5): `cap` elements each of `elem_bytes`
+    /// bytes, bounds-guarded access.  Statically counted, no allocation.
+    Array { elem_bytes: u8, cap: u32 },
     /// `pool<T, N>` — a bounded fixed-capacity pool (§5.3, audit #35 P7-5b):
     /// `cap` slots each of `elem_bytes` bytes, plus a per-slot used flag and an
     /// allocated count.  `alloc` returns a slot handle or the exhausted sentinel
@@ -614,7 +622,11 @@ impl SirType {
                 let stored = if total <= 8 { 8 } else if total <= 16 { 16 } else if total <= 32 { 32 } else { 64 };
                 (stored, *signed)
             }
-            SirType::Bytes | SirType::Ring { .. } | SirType::Buffer { .. } | SirType::Pool { .. } => return None,
+            SirType::Bytes
+            | SirType::Ring { .. }
+            | SirType::Buffer { .. }
+            | SirType::Pool { .. }
+            | SirType::Array { .. } => return None,
         })
     }
 
@@ -637,6 +649,9 @@ impl SirType {
             // A buffer is a byte array, never a scalar value in expression
             // position (accessed only via its `.set`/`.get`/`.len` ops).
             SirType::Buffer { .. } => "uint8_t *",
+            // An array is a backing store, never a scalar value in expression
+            // position (accessed via `.get`/`.set`/`.len`).
+            SirType::Array { .. } => "uint32_t *",
             // A pool is a slot array + bookkeeping, never a scalar value.
             SirType::Pool { .. } => "struct __pool",
             SirType::F32 => "float",
@@ -692,6 +707,7 @@ impl SirType {
             SirType::Ring { elem_bytes, cap } => (*cap as u64) * (*elem_bytes as u64) + 12,
             // N bytes of backing storage (capacity is a compile-time constant).
             SirType::Buffer { bytes } => *bytes as u64,
+            SirType::Array { elem_bytes, cap } => (*elem_bytes as u64) * (*cap as u64),
             // cap slots + cap used-flags (1 B each) + a u32 allocated count.
             SirType::Pool { elem_bytes, cap } => (*cap as u64) * (*elem_bytes as u64 + 1) + 4,
             SirType::Fixed { int_bits, frac_bits, .. } => {

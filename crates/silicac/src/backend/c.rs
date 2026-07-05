@@ -57,6 +57,8 @@ pub struct CBackend {
     ring_info: HashMap<String, (u8, u32)>,
     /// Buffer cell name → capacity in bytes, for buffer op codegen (§5.3, P7-5a).
     buffer_info: HashMap<String, u32>,
+    /// audit B5: array cells — (elem_bits, cap) per array var.
+    array_info: HashMap<String, (u32, u32)>,
     /// Pool cell name → (element bytes, capacity), for pool op codegen (§5.3, P7-5b).
     pool_info: HashMap<String, (u8, u32)>,
     /// Yielding-reaction id → its `within <d>` deadline in TIMER2 base ticks
@@ -92,6 +94,7 @@ impl CBackend {
             fixed_combos: HashSet::new(),
             ring_info: HashMap::new(),
             buffer_info: HashMap::new(),
+            array_info: HashMap::new(),
             pool_info: HashMap::new(),
             deadline_ticks: HashMap::new(),
             bus_contenders: HashMap::new(),
@@ -139,6 +142,9 @@ impl CBackend {
             }
             if let SirType::Buffer { bytes } = v.ty {
                 self.buffer_info.insert(v.name.clone(), bytes);
+            }
+            if let SirType::Array { elem_bytes, cap } = v.ty {
+                self.array_info.insert(v.name.clone(), ((elem_bytes as u32) * 8, cap));
             }
             if let SirType::Pool { elem_bytes, cap } = v.ty {
                 self.pool_info.insert(v.name.clone(), (elem_bytes, cap));
@@ -302,6 +308,16 @@ impl CBackend {
                 self.line(&format!(
                     "{q} uint8_t __buf_{n}[{c}]; /* buffer<{c}> */",
                     q = qualifier, n = var.name, c = bytes
+                ));
+                continue;
+            }
+            // `array<T, N>` (§5.3, audit B5): a typed backing store, counted in
+            // the static RAM budget via SirType::byte_size.
+            if let SirType::Array { elem_bytes, cap } = var.ty {
+                let elem = SirType::ring_elem_ctype(elem_bytes);
+                self.line(&format!(
+                    "{q} {e} __arr_{n}[{c}]; /* array<{e},{c}> */",
+                    q = qualifier, e = elem, n = var.name, c = cap.max(1)
                 ));
                 continue;
             }
@@ -1286,6 +1302,16 @@ impl CBackend {
                 self.indent -= 1;
                 self.line("}");
             }
+            SirStmt::ArraySet { arr, index, value } => {
+                let (ebits, n) = self.array_info.get(arr).copied().unwrap_or((32, 0));
+                let i = self.emit_expr(index);
+                let v = self.emit_expr(value);
+                let ety = SirType::ring_elem_ctype((ebits / 8).max(1) as u8);
+                self.line(&format!(
+                    "{{ /* array {}.set (audit B5) */ uint32_t __ai = (uint32_t)({i}); if (__ai < {n}U) {{ __arr_{a}[__ai] = ({e})({v}); }} }}",
+                    arr, i = i, v = v, n = n, a = arr, e = ety
+                ));
+            }
             SirStmt::BufferSet { buffer, index, value } => {
                 let i = self.emit_expr(index);
                 let v = self.emit_expr(value);
@@ -1814,6 +1840,11 @@ impl CBackend {
             SirExpr::RingFull(r) => {
                 let cap = self.ring_info.get(r).map(|(_, c)| *c).unwrap_or(1).max(1);
                 format!("(__ring_{}_count >= {}U)", r, cap)
+            }
+            SirExpr::ArrayGet { arr, index, .. } => {
+                let (_, n) = self.array_info.get(arr).copied().unwrap_or((32, 0));
+                let i = self.emit_expr(index);
+                format!("((uint32_t)({i}) < {n}U ? (uint64_t)__arr_{a}[(uint32_t)({i})] : 0U)", i = i, n = n, a = arr)
             }
             SirExpr::BufferGet { buffer, index } => {
                 let i = self.emit_expr(index);
@@ -2840,6 +2871,10 @@ fn collect_arith_stmts(stmts: &[SirStmt], set: &mut HashSet<(SirArithOp, Overflo
             }
             SirStmt::RingPush { value, .. } => collect_arith_expr(value, set),
             SirStmt::RingPop { .. } => {}
+            SirStmt::ArraySet { index, value, .. } => {
+                collect_arith_expr(index, set);
+                collect_arith_expr(value, set);
+            }
             SirStmt::BufferSet { index, value, .. } => {
                 collect_arith_expr(index, set);
                 collect_arith_expr(value, set);
@@ -2926,6 +2961,7 @@ fn stmts_have_now(stmts: &[SirStmt]) -> bool {
         SirStmt::DeviceOp { args, .. } | SirStmt::BusXfer { args, .. } => args.iter().any(expr_has_now),
         SirStmt::RingPush { value, .. } => expr_has_now(value),
         SirStmt::RingPop { .. } => false,
+        SirStmt::ArraySet { index, value, .. } => expr_has_now(index) || expr_has_now(value),
         SirStmt::BufferSet { index, value, .. } => expr_has_now(index) || expr_has_now(value),
         SirStmt::PoolAlloc { .. } => false,
         SirStmt::PoolFree { handle, .. } => expr_has_now(handle),

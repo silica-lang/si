@@ -113,7 +113,11 @@ fn sir_bits(ty: &SirType) -> u32 {
         SirType::Fixed { int_bits, frac_bits, .. } => {
             SirType::fixed_storage_bits(*int_bits, *frac_bits)
         }
-        SirType::Bytes | SirType::Ring { .. } | SirType::Buffer { .. } | SirType::Pool { .. } => 64,
+        SirType::Bytes
+        | SirType::Ring { .. }
+        | SirType::Buffer { .. }
+        | SirType::Pool { .. }
+        | SirType::Array { .. } => 64,
     }
 }
 
@@ -204,6 +208,8 @@ pub struct LlvmBackend {
     ring_info: HashMap<String, (u32, u32)>,
     /// Buffer cell name → capacity in bytes (§5.3, P7-5a).
     buffer_info: HashMap<String, u32>,
+    /// audit B5: arrays — (elem_bits, cap) per array var.
+    array_info: HashMap<String, (u32, u32)>,
     /// Pool cell name → (element bits, capacity) (§5.3, P7-5b).
     pool_info: HashMap<String, (u32, u32)>,
     /// device id → contending reactions `(reaction_id, priority)`, highest-priority
@@ -244,6 +250,7 @@ impl LlvmBackend {
             deadline_ticks: HashMap::new(),
             ring_info: HashMap::new(),
             buffer_info: HashMap::new(),
+            array_info: HashMap::new(),
             pool_info: HashMap::new(),
             bus_contenders: HashMap::new(),
         }
@@ -314,6 +321,16 @@ impl LlvmBackend {
                 self.globals.push_str(&format!(
                     "@__buf_{n} = global [{c} x i8] zeroinitializer\n",
                     n = v.name, c = bytes.max(1)
+                ));
+                continue;
+            }
+            // `array<T, N>` (§5.3, audit B5): a typed backing store.
+            if let SirType::Array { elem_bytes, cap } = v.ty {
+                let ebits = (elem_bytes as u32) * 8;
+                self.array_info.insert(v.name.clone(), (ebits, cap));
+                self.globals.push_str(&format!(
+                    "@__arr_{n} = global [{c} x i{e}] zeroinitializer\n",
+                    n = v.name, c = cap.max(1), e = ebits
                 ));
                 continue;
             }
@@ -2203,6 +2220,7 @@ impl LlvmBackend {
             SirStmt::RingPush { ring, value } => self.emit_ring_push(ring, value),
             SirStmt::RingPop { ring, dst } => self.emit_ring_pop(ring, dst),
             SirStmt::BufferSet { buffer, index, value } => self.emit_buffer_set(buffer, index, value),
+            SirStmt::ArraySet { arr, index, value } => self.emit_array_set(arr, index, value),
             SirStmt::PoolAlloc { pool, dst } => self.emit_pool_alloc(pool, dst),
             SirStmt::PoolFree { pool, handle } => self.emit_pool_free(pool, handle),
             SirStmt::PoolSet { pool, handle, value } => self.emit_pool_set(pool, handle, value),
@@ -2620,6 +2638,7 @@ impl LlvmBackend {
             }
             SirExpr::Arith { width, .. } => *width as u32,
             SirExpr::Cmp { .. } => 1,
+            SirExpr::ArrayGet { elem_bits, .. } => *elem_bits as u32,
             SirExpr::Cast { to_width, .. } => *to_width as u32,
             SirExpr::RegLoad { width, .. } => *width as u32,
             SirExpr::Now => 64,
@@ -2970,6 +2989,34 @@ impl LlvmBackend {
         self.label(&skip);
     }
 
+    /// `array.set(i, v)` (§5.3, audit B5): a bounds-guarded element store —
+    /// an out-of-range index is a defined no-op.  Mirrors the C `ArraySet`.
+    fn emit_array_set(&mut self, arr: &str, index: &SirExpr, value: &SirExpr) {
+        let (ebits, cap) = self.array_info.get(arr).copied().unwrap_or((32, 0));
+        let idx = self.emit_expr(index, 32);
+        let v = self.emit_expr(value, ebits);
+        let ok = self.fresh();
+        self.inst(&format!("{} = icmp ult i32 {}, {}", ok, idx, cap));
+        let safe = self.fresh();
+        self.inst(&format!("{} = select i1 {}, i32 {}, i32 0", safe, ok, idx));
+        let i64x = self.fresh();
+        self.inst(&format!("{} = zext i32 {} to i64", i64x, safe));
+        let slot = self.fresh();
+        self.inst(&format!(
+            "{} = getelementptr [{} x i{}], ptr @__arr_{}, i64 0, i64 {}",
+            slot, cap.max(1), ebits, arr, i64x
+        ));
+        let guarded = self.fresh();
+        // The select forces index 0 when OOB; guard the store itself too so an
+        // OOB write is a true no-op, not a write to slot 0.
+        self.inst(&format!("{} = select i1 {}, i{} {}, i{} 0", guarded, ok, ebits, v, ebits));
+        let cur = self.fresh();
+        self.inst(&format!("{} = load i{}, ptr {}", cur, ebits, slot));
+        let keep = self.fresh();
+        self.inst(&format!("{} = select i1 {}, i{} {}, i{} {}", keep, ok, ebits, guarded, ebits, cur));
+        self.inst(&format!("store i{} {}, ptr {}", ebits, keep, slot));
+    }
+
     /// `let h = pool.alloc()` (§5.3, P7-5b): claim the first free slot into `dst`,
     /// or the exhausted sentinel (`cap`).  The scan is unrolled as a `select`
     /// chain (cap is a compile-time constant) — pure SSA, no loop/alloca.
@@ -3244,6 +3291,26 @@ impl LlvmBackend {
             }
             // Bounded byte-buffer reads (§5.3, P7-5a): a bounds-guarded byte load
             // (0 when out of range), and the fixed capacity.
+            SirExpr::ArrayGet { arr, index, elem_bits } => {
+                let (ebits, cap) = self.array_info.get(arr).copied().unwrap_or((*elem_bits as u32, 0));
+                let idx = self.emit_expr(index, 32);
+                let ok = self.fresh();
+                self.inst(&format!("{} = icmp ult i32 {}, {}", ok, idx, cap));
+                let safe = self.fresh();
+                self.inst(&format!("{} = select i1 {}, i32 {}, i32 0", safe, ok, idx));
+                let i64x = self.fresh();
+                self.inst(&format!("{} = zext i32 {} to i64", i64x, safe));
+                let slot = self.fresh();
+                self.inst(&format!(
+                    "{} = getelementptr [{} x i{}], ptr @__arr_{}, i64 0, i64 {}",
+                    slot, cap.max(1), ebits, arr, i64x
+                ));
+                let raw = self.fresh();
+                self.inst(&format!("{} = load i{}, ptr {}", raw, ebits, slot));
+                let val = self.fresh();
+                self.inst(&format!("{} = select i1 {}, i{} {}, i{} 0", val, ok, ebits, raw, ebits));
+                self.convert(&val, ebits, want, false)
+            }
             SirExpr::BufferGet { buffer, index } => {
                 let n = self.buffer_info.get(buffer).copied().unwrap_or(0);
                 let arr = n.max(1);
@@ -3686,6 +3753,7 @@ fn stmt_kind(s: &SirStmt) -> &'static str {
         SirStmt::Intrinsic(_) => "Intrinsic",
         SirStmt::Assign { .. } => "Assign",
         SirStmt::RegWrite { .. } => "RegWrite",
+        SirStmt::ArraySet { .. } => "ArraySet",
         SirStmt::RingPush { .. } => "RingPush",
         SirStmt::RingPop { .. } => "RingPop",
         SirStmt::BufferSet { .. } => "BufferSet",
@@ -3712,6 +3780,7 @@ fn expr_kind(e: &SirExpr) -> &'static str {
         SirExpr::RegLoad { .. } => "RegLoad",
         SirExpr::Not(_) => "Not",
         SirExpr::Cmp { .. } => "Cmp",
+        SirExpr::ArrayGet { .. } => "ArrayGet",
         SirExpr::BinOp(..) => "BinOp",
         SirExpr::Arith { .. } => "Arith",
         SirExpr::Now => "Now",

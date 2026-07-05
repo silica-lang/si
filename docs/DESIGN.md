@@ -179,8 +179,13 @@ throughout the document; every snippet is meant to parse under it.
 > are not in scope: purity by construction, plus `become`/`await` rejected at declaration),
 > inlined at each call site (WCET/stack analyzability unchanged; the D4 follow-up may cache),
 > early `return` short-circuits via a per-call flag, recursion banned (SIL-005), callable from
-> reactions AND device op bodies (the `compensate()` shape).  Arrays follow as B5.
-> `examples/pure_fn.si`, `tests/pure_fn.rs`.
+> reactions AND device op bodies (the `compensate()` shape).  **B5 `array<T, N>` is
+> implemented** (§5.3): fixed-size element-typed storage with bounds-guarded buffer-style
+> `get`/`set`/`len` (OOB = defined 0/no-op pending the D6 container sweep), 1–8-byte elements
+> (u64/instant math works), statically RAM-budgeted, in the A13 concurrency graph, on all three
+> consumers.  **Cluster B core complete**: `if`/`for`/`const`/`fn`/arrays — the audit's
+> expressiveness floor is closed; B6 (`transfer` block-bus primitive) remains.
+> `examples/pure_fn.si`, `examples/arrays.si` + matching tests.
 > `examples/if_else.si`, `examples/for_loop.si`, `examples/const_items.si` + matching tests.
 
 > **Front-end robustness (audit 2026-07-04 A9).** The lexer and parser are panic-clean on

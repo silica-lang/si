@@ -1483,7 +1483,9 @@ impl Resolver {
                     self.err(ty.span, "anonymous `enum { … }` types are not yet implemented");
                 }
             }
-            TypeKind::Ring(elem, _) | TypeKind::Pool(elem, _) => self.check_type_expr(elem),
+            TypeKind::Ring(elem, _) | TypeKind::Pool(elem, _) | TypeKind::Array(elem, _) => {
+                self.check_type_expr(elem)
+            }
             TypeKind::Fixed(..) | TypeKind::Unit | TypeKind::Bytes => {}
         }
     }
@@ -2643,6 +2645,10 @@ impl Resolver {
                                 self.lower_buffer_stmt(&cell, &method.name, args, expr.span, scope, vars, out);
                                 return;
                             }
+                            Some(Binding::Cell(cell, SirType::Array { elem_bytes, .. })) => {
+                                self.lower_array_stmt(&cell, elem_bytes, &method.name, args, expr.span, scope, vars, out);
+                                return;
+                            }
                             Some(Binding::Cell(cell, ty)) if matches!(ty, SirType::Pool { .. }) => {
                                 self.lower_pool_stmt(&cell, &method.name, args, expr.span, scope, vars, out);
                                 return;
@@ -2703,6 +2709,9 @@ impl Resolver {
                             }
                             Some(Binding::Cell(cell, ty)) if matches!(ty, SirType::Buffer { .. }) => {
                                 return self.lower_buffer_value(&cell, &method.name, args, expr.span, scope, vars, out);
+                            }
+                            Some(Binding::Cell(cell, SirType::Array { elem_bytes, cap })) => {
+                                return self.lower_array_value(&cell, elem_bytes, cap, &method.name, args, expr.span, scope, vars, out);
                             }
                             Some(Binding::Cell(cell, ty)) if matches!(ty, SirType::Pool { .. }) => {
                                 return self.lower_pool_value(&cell, &method.name, args, expr.span, scope, vars, out);
@@ -2811,6 +2820,55 @@ impl Resolver {
 
     /// Lower a buffer op used as a **statement** (§5.3, P7-5a): `b.set(i, v)`
     /// writes the byte `v` at index `i` (a bounds-guarded, defined store).
+    /// Lower an array op used as a **statement** (§5.3, audit B5): `a.set(i, v)`.
+    #[allow(clippy::too_many_arguments)]
+    fn lower_array_stmt(&mut self, cell: &str, _elem_bytes: u8, method: &str, args: &[Expr], span: Span, scope: &mut Scope, vars: &[SirVar], out: &mut Vec<SirStmt>) {
+        match method {
+            "set" => {
+                if args.len() != 2 {
+                    self.err(span, "array `set` takes exactly two arguments (index, value)");
+                    return;
+                }
+                let index = self.lower_expr_emit(&args[0], scope, vars, out);
+                let value = self.lower_expr_emit(&args[1], scope, vars, out);
+                out.push(SirStmt::ArraySet { arr: cell.to_string(), index, value });
+            }
+            "get" | "len" => {
+                self.err(span, format!("array `{method}` returns a value — use it in an expression"));
+            }
+            other => self.err(span, format!("array has no op '{other}' (expected set/get/len)")),
+        }
+    }
+
+    /// Lower an array op used as a **value** (§5.3, audit B5): `a.get(i)` reads
+    /// the element at `i` (0 out of range); `a.len()` is the fixed capacity.
+    #[allow(clippy::too_many_arguments)]
+    fn lower_array_value(&mut self, cell: &str, elem_bytes: u8, cap: u32, method: &str, args: &[Expr], span: Span, scope: &mut Scope, vars: &[SirVar], out: &mut Vec<SirStmt>) -> SirExpr {
+        match method {
+            "get" => {
+                if args.len() != 1 {
+                    self.err(span, "array `get` takes exactly one argument (index)");
+                    return SirExpr::U64(0);
+                }
+                let index = self.lower_expr_emit(&args[0], scope, vars, out);
+                SirExpr::ArrayGet {
+                    arr: cell.to_string(),
+                    index: Box::new(index),
+                    elem_bits: elem_bytes.saturating_mul(8),
+                }
+            }
+            "len" => SirExpr::U64(cap as u64),
+            "set" => {
+                self.err(span, "array `set` returns nothing — use it as a statement");
+                SirExpr::U64(0)
+            }
+            other => {
+                self.err(span, format!("array has no op '{other}' (expected set/get/len)"));
+                SirExpr::U64(0)
+            }
+        }
+    }
+
     fn lower_buffer_stmt(&mut self, cell: &str, method: &str, args: &[Expr], span: Span, scope: &mut Scope, vars: &[SirVar], out: &mut Vec<SirStmt>) {
         match method {
             "set" => {
