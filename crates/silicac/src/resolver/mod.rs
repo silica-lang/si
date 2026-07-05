@@ -863,6 +863,25 @@ impl Resolver {
                         .get(&dev_id)
                         .cloned()
                         .unwrap_or_default();
+                    // Audit A10: a pin index beyond the port width silently
+                    // truncated through `as u8` and poked the wrong pad
+                    // (`pin(261)` wrote bit 5).  Bound it by the port's data
+                    // register width (31 when unknown — ports are ≤ 32 pins).
+                    let max_pin = self
+                        .find_dir_reg(&port_type)
+                        .map(|(_, w)| (w as u64).max(1) - 1)
+                        .unwrap_or(31)
+                        .min(255);
+                    if pb.index > max_pin {
+                        self.err(
+                            pb.span,
+                            format!(
+                                "pin index {} is out of range for port '{}' (max {}) (§3.3, audit A10)",
+                                pb.index, pb.port.name, max_pin
+                            ),
+                        );
+                        continue;
+                    }
                     pins.insert(
                         pb.name.name.clone(),
                         PinRef { port_device: dev_id, index: pb.index as u8, dir: pb.dir, port_type: port_type.clone() },

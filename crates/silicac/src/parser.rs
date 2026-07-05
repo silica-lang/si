@@ -386,8 +386,8 @@ impl Parser {
                         if k == "max" {
                             self.advance();
                             self.eat(&Token::Eq)?;
-                            if let Some(Token::IntLit(n)) = self.peek().cloned() {
-                                self.advance();
+                            if matches!(self.peek(), Some(Token::IntLit(_))) {
+                                let n = self.expect_int_lit_max(u32::MAX as u64, "retry max")?;
                                 self.eat(&Token::RParen)?;
                                 Some(n as u32)
                             } else {
@@ -770,13 +770,13 @@ impl Parser {
         self.eat(&Token::LBracket)?;
         let bits = match kind.name.as_str() {
             "bit" => {
-                let n = self.expect_int_lit()? as u8;
+                let n = self.expect_int_lit_max(63, "register bit index")? as u8;
                 BitSpec::Bit(n)
             }
             "field" => {
-                let hi = self.expect_int_lit()? as u8;
+                let hi = self.expect_int_lit_max(63, "register field high bit")? as u8;
                 self.eat(&Token::Colon)?;
-                let lo = self.expect_int_lit()? as u8;
+                let lo = self.expect_int_lit_max(63, "register field low bit")? as u8;
                 BitSpec::Range(hi, lo)
             }
             other => {
@@ -1155,7 +1155,7 @@ impl Parser {
         self.eat(&Token::Colon)?;
         let _ty = self.eat_ident()?; // `irq_line`
         self.eat(&Token::Eq)?;
-        let num = self.expect_int_lit()? as u32;
+        let num = self.expect_int_lit_max(495, "IRQ line")? as u32;
         self.eat_optional_semi();
         let end = self.prev_span().end;
         Ok(IrqDecl { name, num, span: Span::new(start, end) })
@@ -1260,7 +1260,7 @@ impl Parser {
                 Some(Token::Ident(s)) if s == "alt_fn" => {
                     self.advance();
                     self.eat(&Token::LParen)?;
-                    alt = Some(self.expect_int_lit()? as u32);
+                    alt = Some(self.expect_int_lit_max(15, "alternate function")? as u32);
                     self.eat(&Token::RParen)?;
                     dir = PinDir::Alt;
                 }
@@ -1442,7 +1442,7 @@ impl Parser {
                         self.advance();
                         let times = if matches!(self.peek(), Some(Token::Ident(s)) if s == "times") {
                             self.advance();
-                            self.expect_int_lit()? as u32
+                            self.expect_int_lit_max(u32::MAX as u64, "inject times")? as u32
                         } else {
                             1
                         };
@@ -1454,7 +1454,7 @@ impl Parser {
                         let code = self.eat_ident()?;
                         let times = if matches!(self.peek(), Some(Token::Ident(s)) if s == "times") {
                             self.advance();
-                            self.expect_int_lit()? as u32
+                            self.expect_int_lit_max(u32::MAX as u64, "inject times")? as u32
                         } else {
                             1
                         };
@@ -1995,10 +1995,17 @@ impl Parser {
                 // `fixed<I, F>`
                 if name == "fixed" && self.peek() == Some(&Token::Lt) {
                     self.advance();
-                    let i = self.expect_int_lit()? as u32;
+                    let ispan = self.current_span();
+                    let i = self.expect_int_lit_max(63, "fixed<I,F> integer bits")? as u32;
                     self.eat(&Token::Comma)?;
-                    let f = self.expect_int_lit()? as u32;
+                    let f = self.expect_int_lit_max(63, "fixed<I,F> fractional bits")? as u32;
                     self.eat(&Token::Gt)?;
+                    if i + f == 0 || i + f > 64 {
+                        return Err(ParseError {
+                            span: ispan,
+                            msg: format!("fixed<{i},{f}> does not fit an integer register (I+F must be 1..=64)"),
+                        });
+                    }
                     return Ok(TypeExpr {
                         kind: TypeKind::Fixed(i, f),
                         span: Span::new(start, self.prev_span().end),
@@ -2093,6 +2100,19 @@ impl Parser {
         if self.peek() == Some(&Token::Semi) {
             self.advance();
         }
+    }
+
+    /// Audit A10: an integer literal bounded at parse time — hardware-facing
+    /// indices (bit positions, pin numbers, IRQ lines, …) must be a spanned
+    /// diagnostic when out of range, never a silent `as u8`/`as u32`
+    /// truncation that pokes the wrong hardware bit.
+    fn expect_int_lit_max(&mut self, max: u64, what: &str) -> Result<u64, ParseError> {
+        let span = self.current_span();
+        let n = self.expect_int_lit()?;
+        if n > max {
+            return Err(ParseError { span, msg: format!("{what} {n} is out of range (max {max})") });
+        }
+        Ok(n)
     }
 
     fn expect_int_lit(&mut self) -> Result<u64, ParseError> {
