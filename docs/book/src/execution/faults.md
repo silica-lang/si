@@ -14,7 +14,7 @@ execution view — how each layer actually runs.
   where a fault that hardware caught — not the language — gets turned back into a language-level
   diagnosis.
 
-## Layer 3: address-ownership decoding
+## Layer 3: address-ownership + site decoding
 
 Alongside debug info, the compiler emits two tables:
 

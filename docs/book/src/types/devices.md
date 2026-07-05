@@ -57,8 +57,9 @@ to lower to a **runtime precondition** whose violation is a hardware-level
 > runtime guard that drives the device to its safe state on a mismatch (rather than
 > a conservative compile error); only a state that *no* op can establish stays a
 > compile error. See `examples/typestate_runtime.si` and
-> `examples/typestate_persist.si`. Across-yield preemption of a shared device's
-> proven state and the rich Layer-3 site map remain follow-ups.
+> `examples/typestate_persist.si`. The Layer-3 site map that decodes a `when`-state
+> violation to its call site has since shipped (see [faults](../execution/faults.md));
+> across-yield preemption of a shared device's proven state remains a follow-up.
 
 For more on how device types are declared and instantiated, see
 [Program & board structure](../language/structure.md). For an end-to-end

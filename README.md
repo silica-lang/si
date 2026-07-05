@@ -51,7 +51,8 @@ independent backends.
 - **Typed numbers:** explicit `as` casts with implicit-narrowing rejected, saturating/wrapping
   operators (`+| -% …`) with **overflow-trap-by-default**, `fixed<I,F>` fixed-point (mul/div,
   decimal + `3v3` voltage literals), runtime `float`/FPU arithmetic, `instant`/`duration` time
-  types with `now()`, and the bounded `ring<T,N>` queue.
+  types with `now()`, and the bounded `ring<T,N>` queue, `buffer<N>` byte buffer, and
+  `pool<T,N>`.
 - **Devices & state:** `when`-typestate (`states`/`become`, with runtime-precondition lowering
   to a safe-state guard), per-field register access semantics (`rc`/`pop_on_read`, `w1c`,
   multi-field single writes), and compile-time **typed overlays** (`overlay … for board`,
@@ -85,12 +86,16 @@ independent backends.
   simulator's in Renode, for **both** backends.
 - **Layer-3 fault decoding** (§5.4): an address-ownership map (from the board) turns a faulting
   address into a language-level diagnosis (*"no device claims this address"* / *"within device
-  `gpio0`"*). A `sim` block can `inject fault`, and both backends emit a `HardFault_Handler`
-  that decodes against the same map.
+  `gpio0`"*). A companion **site map** decodes the faulting program counter to the offending
+  call site and `when`-state (PC→handler/when-state), so a typestate violation names the site,
+  not just the address. A `sim` block can `inject fault`, and both backends emit a
+  `HardFault_Handler` that decodes against the same maps.
+- **DTS→Silica importer** (§8): the `dts_import` tool (`cargo run --bin dts_import <board.dts>`)
+  turns a flat device tree into a `board`/`soc` skeleton — every unmapped node is a diagnosed
+  stub, never a silent drop.
 
-Deferred (not foreclosed — see §10/§11): the Layer-3 *site map* (per-call-site
-when-state-violation decode), `pool`/`arena`/`buffer` containers, `f64`/float comparisons on
-the M4F, and the DTS→Silica fact importer.
+Deferred (not foreclosed — see §10/§11): the `arena` container (its siblings `buffer`/`pool`
+shipped), and float comparisons / int↔float conversion / `f64` on the single-precision M4F.
 
 ## Build & run
 

@@ -44,9 +44,10 @@ priority-arbitrated with a bounded wait queue.
 
 Typed [overlays](language/overlays.md) as the compile-time edit API (`set` / `remove`) are
 **done**; `when`-typestate (`states` / `become`, with runtime-precondition lowering) is
-**done**. Still ahead: the DTS→Silica transpiler to harvest board facts from the Devicetree
-corpus, graph-aware debug info v1 from the simulator, the agent overlay-edit *API* surface,
-and self-versioning.
+**done**; a **DTS→Silica importer** (the `dts_import` tool) that harvests board facts from a
+flat Devicetree subset into a `board`/`soc` skeleton is **done** as an MVP. Still ahead: the
+importer's `cpp` ingestion phase and interrupt/pinctrl coverage, graph-aware debug info v1 from
+the simulator, the agent overlay-edit *API* surface, and self-versioning.
 
 ## Phase 3 — LLVM backend (done)
 

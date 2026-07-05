@@ -119,6 +119,10 @@ the C backend by default, or through the LLVM backend by adding `--emit-llvm`:
   — runtime float on the hardware FPU.
 - [`ring_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/ring_nrf52840.si)
   — a `ring<T,N>` on metal.
+- [`buffer_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/buffer_nrf52840.si)
+  — a bounded `buffer<N>` byte buffer on metal.
+- [`pool_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/pool_nrf52840.si)
+  — a bounded `pool<T,N>` on metal.
 - [`semihosting_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/semihosting_nrf52840.si)
   — `host_io.print` via ARM semihosting.
 - [`bus_interleave_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/bus_interleave_nrf52840.si)
