@@ -617,9 +617,15 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       reaction-level `become` = compile error (was silent no-op); safe ops get an inline
       context; establishable/validation walks nested arms + atomic. 5 new branch-meet
       tests (audit repro incl.); Renode typestate_runtime.sh PASS.
-- [ ] A2 TIMER overrun catch-up (C2) `[metal]`: after `CC += period`, CAPTURE and
-      advance CC by whole periods until it leads; skipped-tick counter
-      (`c.rs:1966-1980`, `llvm.rs:905,1538`). New harness: forced-overrun recovery.
+- [x] A2 TIMER overrun catch-up (C2) `[metal]` — PR #106. Both backends' TIMER1 +
+      TIMER2 re-arms CAPTURE the live counter onto the same CC and advance by whole
+      periods until strictly ahead (missed periods coalesce per D15, counted in
+      `__si_ticks_skipped`); periods bounded at i32 ticks. The new gate ALSO exposed +
+      fixed a latent BASEPRI leak: early-exit dispositions (skip/escalate/retry) inside
+      a critical now restore the outermost saved mask (C `__bp_saved_N` + LLVM
+      `crit_saved` stack) — the leak permanently silenced TIMER IRQs.
+      examples/every_overrun_nrf52840.si + harness/timer_overrun.sh. **Renode PASS**
+      (C: 99-period overrun recovered; llvm: 159) + 5 regression gates re-PASS.
 - [ ] A3 Bus claim critical section (H1) `[metal]`: wrap claim→kick→owner-assign in a
       BASEPRI ceiling; unify tie-break with sim (`c.rs:604-628,794` vs
       `sim/mod.rs:775-791`).

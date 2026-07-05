@@ -421,9 +421,9 @@ fn shared_cell_critical_lowers_to_basepri_ceiling() {
     let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
 
     assert!(src.contains("#define __set_BASEPRI"));
-    assert!(src.contains("__bp_saved = __get_BASEPRI()"), "save BASEPRI");
+    assert!(src.contains("__bp_saved_0 = __get_BASEPRI()"), "save BASEPRI");
     assert!(src.contains("__set_BASEPRI(0x20U)"), "raise to ceiling (button prio)");
-    assert!(src.contains("__set_BASEPRI(__bp_saved)"), "restore BASEPRI");
+    assert!(src.contains("__set_BASEPRI(__bp_saved_0)"), "restore BASEPRI");
     // Distinct interrupt priorities so the ceiling is meaningful: GPIOTE (button)
     // more urgent (0x20) than TIMER1 (the `every` timer, 0x40).
     assert!(src.contains("0x20U; /* NVIC IPR IRQ6 priority */"));
@@ -758,4 +758,83 @@ fn watchdog_is_configured_and_fed_only_when_idle_on_metal() {
     // Idle loop feeds KR only when the yielding reaction's frame is idle (§5.6):
     // a hung/suspended reaction (state != 0) is never fed → the watchdog resets.
     assert!(out.contains("if (__rf_0.__state == 0U) { *(volatile uint32_t *)0x40010008UL = 0xAAAAUL; }"), "idle-gated feed:\n{out}");
+}
+
+#[test]
+fn timer_rearm_has_overrun_catchup() {
+    // Audit 2026-07-04 A2: nRF COMPARE fires on *equality* — a CC re-armed
+    // behind the live counter stays silent until the 32-bit wrap (~71 min).
+    // Both the TIMER1 per-channel re-arm and the TIMER2 1 ms tick must capture
+    // the counter and advance the schedule by whole periods until it leads,
+    // counting the coalesced periods in __si_ticks_skipped.
+    let sir = compile(BLINK);
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
+    assert!(src.contains("__si_ticks_skipped"), "skip counter present:\n{src}");
+    assert!(
+        src.contains("TASKS_CAPTURE[0]: CC[0] = live counter"),
+        "TIMER1 re-arm must capture the live counter:\n{src}"
+    );
+    assert!(
+        src.contains("while ((int32_t)(__cc - __cnt) <= 0)"),
+        "TIMER1 re-arm must catch up past the live counter:\n{src}"
+    );
+
+    // The TIMER2 1 ms tick gets the same treatment.
+    let sir2 = compile(
+        r#"
+        board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+        program p { use board b as dev   cell stamp : instant = 0   every 100ms { stamp = now() } }
+        "#,
+    );
+    let src2 = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir2);
+    let tick_handler = src2.split("void TIMER2_IRQHandler").nth(1).expect("tick handler");
+    let tick_handler = tick_handler.split("void TIMER1_IRQHandler").next().unwrap();
+    assert!(
+        tick_handler.contains("while ((int32_t)(__cc - __cnt) <= 0)"),
+        "TIMER2 tick re-arm must catch up:\n{src2}"
+    );
+}
+
+#[test]
+fn every_period_beyond_signed_horizon_is_rejected() {
+    // Audit A2: the catch-up compares signed 32-bit distance, so a period must
+    // fit in i32 ticks (~35.8 min at 1 µs) — beyond that is a compile error,
+    // not a silently mis-scheduled timer.
+    let sir = compile(
+        r#"
+        board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+        program p { use board b as dev   cell n : u32 = 0   every 2148s { n = n + 1 } }
+        "#,
+    );
+    let err = c::timer_plan(&sir).expect_err("2148s (> 2^31 us) must be rejected");
+    assert!(err.contains("signed 32-bit horizon"), "err: {err}");
+}
+
+#[test]
+fn early_exit_dispositions_restore_basepri() {
+    // Audit A2 (discovered by the overrun gate): a poll/await fault whose
+    // skip/escalate/retry terminal returns from *inside* a critical section
+    // used to leak the raised BASEPRI, permanently masking the TIMER IRQs —
+    // the scheduler died.  The terminal must unwind to the outermost saved
+    // baseline before leaving the reaction.
+    let sir = compile(
+        r#"
+        board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+        program p {
+          use board b as dev
+          cell shared : u32 = 0
+          every 1ms { shared = shared + 1 }
+          every 100ms on fault skip {
+            poll shared == 999999 within 10us else fault timeout
+          }
+        }
+        "#,
+    );
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
+    // The poll condition reads a shared cell, so it sits inside a critical;
+    // the skip return must be preceded by the unwind restore.
+    let skip_pos = src.find("return; /* skip: drop this activation */").expect("skip terminal");
+    let unwind = "__set_BASEPRI(__bp_saved_0); /* unwind active criticals (audit A2) */";
+    let unwind_pos = src.find(unwind).expect("unwind restore present");
+    assert!(unwind_pos < skip_pos, "unwind must precede the skip return:\n{src}");
 }

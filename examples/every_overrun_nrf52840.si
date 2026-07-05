@@ -1,0 +1,50 @@
+// TIMER overrun catch-up on the nRF52840 (audit 2026-07-04 A2, §4.5/D15).
+//
+// nRF TIMER COMPARE fires on *equality*: before A2, a `CC += period` re-arm
+// issued after the counter had already passed the new CC went silent until the
+// 32-bit wrap (~71.6 minutes).  The `burst` reaction below deliberately delays
+// the shared TIMER1 ISR far past the 1 ms ticker's period (a bounded `poll`
+// that spins its whole budget); the catch-up re-arm must advance the ticker's
+// schedule past the live counter so `ticks` keeps climbing, and it counts the
+// coalesced periods in `__si_ticks_skipped` (nm-readable).
+//
+//   silicac --sim examples/every_overrun_nrf52840.si
+//   RENODE=… ./harness/timer_overrun.sh            # C backend
+//   RENODE=… BUILD=llvm ./harness/timer_overrun.sh # LLVM backend
+//
+// The host simulator cannot exhibit the overrun (handlers take zero virtual
+// time — the documented §7.1 fidelity boundary); this example's gate is the
+// metal recovery behaviour itself.
+
+board nrf52840_dk {
+  soc nrf52840 {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks { sysclk : clock_source = 64MHz }
+  }
+}
+
+program app {
+  use board nrf52840_dk as dev
+
+  cell ticks  : u32 = 0        // 1 ms heartbeat — must survive the burst
+  cell bursts : u32 = 0        // proves the delaying reaction actually ran
+
+  every 1ms { ticks = ticks + 1 }
+
+  // One long burst at 1.7 s: the poll condition is never true, so the spin
+  // consumes the whole `within` budget inside the TIMER1 ISR, stalling the
+  // 1 ms channel by ~100 periods before the fault is skipped.  (The budget
+  // is an iteration count on metal today — audit A18 — so 2ms of budget is
+  // ~2M spins ≈ 100+ ms of virtual time at 64 MHz.)
+  every 1700ms on fault skip {
+    bursts = bursts + 1
+    poll ticks == 999999 within 2ms else fault timeout
+  }
+}
+
+sim app_sim for app {
+  run until 2500ms             // sim reference: poll faults instantly, ticks = 2500
+}

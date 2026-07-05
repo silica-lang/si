@@ -1275,6 +1275,7 @@ fn metal_await_lowers_to_a_frame_suspend_not_a_busy_wait() {
     ]);
     rx.id = 1;
     rx.trigger = SirTrigger::EveryNs(100_000_000);
+    rx.priority = 1;
     rx.disposition = SirDisposition::Skip;
     m.reactions.push(rx);
     let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
@@ -1365,5 +1366,74 @@ fn metal_host_io_uses_arm_semihosting() {
     // Dynamic value path reuses the decimal itoa, then SYS_WRITE0.
     assert!(ll.contains("udiv i64") && ll.contains("urem i64"), "no decimal itoa for dynamic print:\n{}", ll);
     assert!(!ll.contains("host_io unsupported on metal"), "metal host_io should be lowered:\n{}", ll);
+    assert_no_c_isms(&ll);
+}
+
+#[test]
+fn metal_timer_rearm_has_overrun_catchup() {
+    // Audit 2026-07-04 A2 — mirrors the C backend: the TIMER1 re-arm captures
+    // the live counter (TASKS_CAPTURE onto the same CC) and loops the schedule
+    // forward by whole periods (signed distance compare) until it strictly
+    // leads, counting coalesced periods in @__si_ticks_skipped.
+    let mut m = module(
+        vec![cell("n", SirType::U32, 0)],
+        vec![SirStmt::Assign { target: SirPlace::Var("n".into()), value: SirExpr::U64(1) }],
+    );
+    let mut rx = reaction(vec![SirStmt::Assign {
+        target: SirPlace::Var("n".into()),
+        value: SirExpr::U64(2),
+    }]);
+    rx.id = 1;
+    rx.trigger = SirTrigger::EveryNs(500_000_000);
+    m.reactions.push(rx);
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    assert!(ll.contains("@__si_ticks_skipped = global i32 0"), "skip counter:\n{}", ll);
+    assert!(ll.contains("TASKS_CAPTURE[0]: CC = live counter"), "capture in re-arm:\n{}", ll);
+    assert!(ll.contains("icmp sle i32"), "signed catch-up compare:\n{}", ll);
+    assert!(ll.contains("re-armed strictly ahead"), "catch-up store:\n{}", ll);
+    assert_no_c_isms(&ll);
+}
+
+#[test]
+fn metal_early_exit_dispositions_restore_basepri() {
+    // Audit A2 — LLVM mirror of the BASEPRI-leak fix: a fault terminal that
+    // `ret`s from inside a critical must first restore the outermost saved
+    // basepri, or the raised mask leaks and the TIMER IRQs stay silenced.
+    let mut m = module(
+        vec![cell("shared", SirType::U32, 0)],
+        vec![],
+    );
+    let mut rx = reaction(vec![SirStmt::Critical {
+        ceiling: 1,
+        body: vec![SirStmt::Poll {
+            cond: SirExpr::BinOp(
+                SirBinOp::EqEq,
+                Box::new(SirExpr::Load("shared".into())),
+                Box::new(SirExpr::U64(999999)),
+            ),
+            fault_code: "timeout".into(),
+            within_ns: 10_000,
+        }],
+    }]);
+    rx.id = 1;
+    rx.trigger = SirTrigger::EveryNs(100_000_000);
+    rx.priority = 1;
+    rx.disposition = SirDisposition::Skip;
+    m.reactions.push(rx);
+    // A second sharer so the critical is real on metal.
+    let mut rx2 = reaction(vec![SirStmt::Assign {
+        target: SirPlace::Var("shared".into()),
+        value: SirExpr::U64(1),
+    }]);
+    rx2.id = 2;
+    rx2.trigger = SirTrigger::EveryNs(1_000_000);
+    rx2.priority = 1;
+    m.reactions.push(rx2);
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    assert!(
+        ll.contains("unwind criticals (audit A2)"),
+        "fault terminal inside a critical must restore basepri:\n{}",
+        ll
+    );
     assert_no_c_isms(&ll);
 }

@@ -178,6 +178,11 @@ pub struct LlvmBackend {
     /// timeout (P5-3): the reaction's Layer-2 disposition, routed when `__faulted`
     /// is set.  `None` outside such a reaction.
     current_disposition: Option<SirDisposition>,
+    /// Stack of saved-BASEPRI SSA names for the `Critical` sections currently
+    /// being lowered (audit A2): an early-exit disposition emitted inside a
+    /// critical must restore the *outermost* saved baseline before `ret`, or
+    /// the raised mask leaks and permanently silences the masked IRQs.
+    crit_saved: Vec<String>,
     /// While lowering a `Retry`-disposition reaction (P5-3): the back-edge label
     /// to re-run the body on a retry.  `None` otherwise.
     retry_loop: Option<String>,
@@ -225,6 +230,7 @@ impl LlvmBackend {
             frame: None,
             cells: std::collections::HashSet::new(),
             current_disposition: None,
+            crit_saved: Vec::new(),
             retry_loop: None,
             deadline_ticks: HashMap::new(),
             ring_info: HashMap::new(),
@@ -427,6 +433,10 @@ impl LlvmBackend {
         }
 
         let has_bus = metal && !bus_reactions.is_empty();
+        if metal && (timer.is_some() || needs_tick) {
+            // Audit A2: periods coalesced by the ISR overrun catch-up.
+            self.globals.push_str("@__si_ticks_skipped = global i32 0\n");
+        }
         if metal {
             if let Some(plan) = &timer {
                 self.emit_timer_handler(plan);
@@ -587,6 +597,15 @@ impl LlvmBackend {
     /// block, so it ends that block in a terminator without ending the caller's
     /// statement stream.  Mirrors the C `emit_disposition_terminal`.
     fn emit_terminal_disposition(&mut self, disp: SirDisposition) {
+        // Audit A2: leaving the reaction from inside an active critical must
+        // restore BASEPRI to the outermost saved baseline first (Safe halts —
+        // no unwind needed).
+        if !matches!(disp, SirDisposition::Safe) {
+            if let Some(base) = self.crit_saved.first().cloned() {
+                self.m_asm("dmb 0xf", "order protected writes before lowering the mask");
+                self.inst(&format!("call void asm sideeffect \"msr basepri, $0\", \"r,~{{memory}}\"(i32 {}) ; unwind criticals (audit A2)", base));
+            }
+        }
         match disp {
             SirDisposition::Retry { max } => {
                 if let Some(loop_l) = self.retry_loop.clone() {
@@ -892,6 +911,7 @@ impl LlvmBackend {
         for (idx, (id, ticks)) in plan.channels.iter().enumerate() {
             let evt = base + 0x140 + 4 * idx as u64;
             let cc = base + 0x540 + 4 * idx as u64;
+            let cap = base + 0x040 + 4 * idx as u64; // TASKS_CAPTURE[idx] (audit A2)
             let ep = self.fresh();
             self.inst(&format!("{} = inttoptr i64 {} to ptr", ep, evt));
             let e = self.fresh();
@@ -904,13 +924,46 @@ impl LlvmBackend {
             self.label(&fire);
             self.inst(&format!("store volatile i32 0, ptr {} ; clear EVENTS_COMPARE[{}]", ep, idx));
             self.m_asm("dsb 0xf", "ordering");
+            // Re-arm with overrun catch-up (audit A2): capture the live counter
+            // into this same CC (clobber-then-rewrite), then advance the
+            // schedule by whole periods until it strictly leads — a CC re-armed
+            // behind the counter would stay silent until the 32-bit wrap.
             let ccp = self.fresh();
             self.inst(&format!("{} = inttoptr i64 {} to ptr", ccp, cc));
             let cur = self.fresh();
             self.inst(&format!("{} = load volatile i32, ptr {}", cur, ccp));
-            let next = self.fresh();
-            self.inst(&format!("{} = add i32 {}, {}", next, cur, ticks));
-            self.inst(&format!("store volatile i32 {}, ptr {} ; CC[{}] += period", next, ccp, idx));
+            let capp = self.fresh();
+            self.inst(&format!("{} = inttoptr i64 {} to ptr", capp, cap));
+            self.inst(&format!("store volatile i32 1, ptr {} ; TASKS_CAPTURE[{}]: CC = live counter", capp, idx));
+            let cnt = self.fresh();
+            self.inst(&format!("{} = load volatile i32, ptr {}", cnt, ccp));
+            let first = self.fresh();
+            self.inst(&format!("{} = add i32 {}, {}", first, cur, ticks));
+            let catch = self.fresh_label("catch");
+            let adv = self.fresh_label("adv");
+            let armed = self.fresh_label("armed");
+            self.inst(&format!("br label %{}", catch));
+            self.label(&catch);
+            let ccphi = self.fresh();
+            self.inst(&format!(
+                "{} = phi i32 [ {}, %{} ], [ {}, %{} ]",
+                ccphi, first, fire, format!("%__adv{}", idx), adv
+            ));
+            let dist = self.fresh();
+            self.inst(&format!("{} = sub i32 {}, {}", dist, ccphi, cnt));
+            let le = self.fresh();
+            self.inst(&format!("{} = icmp sle i32 {}, 0", le, dist));
+            self.inst(&format!("br i1 {}, label %{}, label %{}", le, adv, armed));
+            self.label(&adv);
+            self.inst(&format!("%__adv{} = add i32 {}, {}", idx, ccphi, ticks));
+            let sk = self.fresh();
+            self.inst(&format!("{} = load volatile i32, ptr @__si_ticks_skipped", sk));
+            let sk1 = self.fresh();
+            self.inst(&format!("{} = add i32 {}, 1", sk1, sk));
+            self.inst(&format!("store volatile i32 {}, ptr @__si_ticks_skipped", sk1));
+            self.inst(&format!("br label %{}", catch));
+            self.label(&armed);
+            self.inst(&format!("store volatile i32 {}, ptr {} ; CC[{}] re-armed strictly ahead", ccphi, ccp, idx));
             self.inst(&format!("call void @__reaction_{}()", id));
             self.inst(&format!("br label %{}", skip));
             self.label(&skip);
@@ -1537,13 +1590,47 @@ impl LlvmBackend {
         self.label(&fire);
         self.inst(&format!("store volatile i32 0, ptr {} ; clear EVENTS_COMPARE[0]", ep));
         self.m_asm("dsb 0xf", "ordering");
+        // Re-arm with overrun catch-up (audit A2) — capture the live counter
+        // into CC[0] (clobber-then-rewrite), advance by whole 1 ms periods
+        // until the schedule strictly leads.  Mirrors the C tick handler.
+        let cap0 = tb + 0x040; // TASKS_CAPTURE[0]
+        let tick = crate::backend::c::TICK_PERIOD_US;
         let ccp = self.fresh();
         self.inst(&format!("{} = inttoptr i64 {} to ptr", ccp, cc0));
         let cur0 = self.fresh();
         self.inst(&format!("{} = load volatile i32, ptr {}", cur0, ccp));
-        let next0 = self.fresh();
-        self.inst(&format!("{} = add i32 {}, {}", next0, cur0, crate::backend::c::TICK_PERIOD_US));
-        self.inst(&format!("store volatile i32 {}, ptr {} ; CC[0] += 1ms (re-arm)", next0, ccp));
+        let capp = self.fresh();
+        self.inst(&format!("{} = inttoptr i64 {} to ptr", capp, cap0));
+        self.inst(&format!("store volatile i32 1, ptr {} ; TASKS_CAPTURE[0]: CC = live counter", capp));
+        let cnt0 = self.fresh();
+        self.inst(&format!("{} = load volatile i32, ptr {}", cnt0, ccp));
+        let first0 = self.fresh();
+        self.inst(&format!("{} = add i32 {}, {}", first0, cur0, tick));
+        let catch = self.fresh_label("tickcatch");
+        let adv = self.fresh_label("tickadv");
+        let armed = self.fresh_label("tickarmed");
+        self.inst(&format!("br label %{}", catch));
+        self.label(&catch);
+        let ccphi = self.fresh();
+        self.inst(&format!(
+            "{} = phi i32 [ {}, %{} ], [ %__tickadv, %{} ]",
+            ccphi, first0, fire, adv
+        ));
+        let dist = self.fresh();
+        self.inst(&format!("{} = sub i32 {}, {}", dist, ccphi, cnt0));
+        let le = self.fresh();
+        self.inst(&format!("{} = icmp sle i32 {}, 0", le, dist));
+        self.inst(&format!("br i1 {}, label %{}, label %{}", le, adv, armed));
+        self.label(&adv);
+        self.inst(&format!("%__tickadv = add i32 {}, {}", ccphi, tick));
+        let sk = self.fresh();
+        self.inst(&format!("{} = load volatile i32, ptr @__si_ticks_skipped", sk));
+        let sk1 = self.fresh();
+        self.inst(&format!("{} = add i32 {}, 1", sk1, sk));
+        self.inst(&format!("store volatile i32 {}, ptr @__si_ticks_skipped", sk1));
+        self.inst(&format!("br label %{}", catch));
+        self.label(&armed);
+        self.inst(&format!("store volatile i32 {}, ptr {} ; CC[0] re-armed strictly ahead", ccphi, ccp));
         // now() 64-bit extension: sample the counter via CAPTURE[2]; bump the high
         // word on a 32-bit wrap (the 1 ms tick always catches the ~4295 s wrap).
         if uses_now {
@@ -1992,11 +2079,17 @@ impl LlvmBackend {
                 } else {
                     None
                 };
+                if let Some(s) = &saved {
+                    self.crit_saved.push(s.clone());
+                }
                 for s in body {
                     if self.terminated {
                         break;
                     }
                     self.emit_stmt(s);
+                }
+                if saved.is_some() {
+                    self.crit_saved.pop();
                 }
                 if let Some(s) = saved {
                     self.m_asm("dmb 0xf", "order protected writes before lowering the mask");
