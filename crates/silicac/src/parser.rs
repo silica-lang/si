@@ -1506,11 +1506,23 @@ impl Parser {
         let mut bus_faults = Vec::new();
         let mut bus_hangs = 0u32;
         let mut run_until = None;
+        let mut expects = Vec::new();
         while self.peek() != Some(&Token::RBrace) {
             if self.at_end() {
                 return Err(self.error("unexpected EOF in sim body"));
             }
             match self.peek().cloned() {
+                Some(Token::Ident(s)) if s == "expect" => {
+                    // `expect <cond> at <duration>` (§7.1, audit E3).
+                    let estart = self.current_span().start;
+                    self.advance();
+                    let cond = self.parse_expr()?;
+                    self.eat(&Token::KwAt)?;
+                    let at = self.parse_duration()?;
+                    self.eat_optional_semi();
+                    let eend = self.prev_span().end;
+                    expects.push((cond, at, Span::new(estart, eend)));
+                }
                 Some(Token::Ident(s)) if s == "inject" => {
                     let istart = self.current_span().start;
                     self.advance();
@@ -1572,7 +1584,8 @@ impl Parser {
         }
         let end = self.current_span().end;
         self.eat(&Token::RBrace)?;
-        Ok(SimDef { name, program, injections, faults, bus_faults, bus_hangs, run_until, span: Span::new(start, end) })
+        Ok(SimDef { name, program, injections, faults, bus_faults, bus_hangs, run_until,
+            expects, span: Span::new(start, end) })
     }
 
     // ── Block & statements ──────────────────────────────────────────────────

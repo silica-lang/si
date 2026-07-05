@@ -576,6 +576,9 @@ pub struct SimDef {
     pub bus_hangs: u32,
     /// `run until <duration>` — virtual-time horizon.
     pub run_until: Option<Duration>,
+    /// `expect <cond> at <duration>` (§7.1, audit E3): assert program state at
+    /// a virtual instant — gate logic in the language, not shell scripts.
+    pub expects: Vec<(Expr, Duration, Span)>,
     pub span: Span,
 }
 

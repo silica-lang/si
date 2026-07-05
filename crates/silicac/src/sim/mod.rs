@@ -35,6 +35,8 @@ pub enum TraceKind {
     RegWrite { device: usize, offset: u64, bit: u8, value: u64 },
     /// A multi-bit / whole-register write (audit C3): rendered with the full value.
     RegWriteWide { device: usize, offset: u64, value: u64 },
+    /// §7.1 (audit E3): an `expect` evaluation (span = source location).
+    Expect { ok: bool, span: (usize, usize) },
     /// Entered a priority-ceiling critical section (§5.5).
     CriticalEnter { ceiling: u8 },
     /// Left a critical section.
@@ -88,6 +90,9 @@ pub enum TraceKind {
 pub struct SimResult {
     pub trace: Vec<TraceRecord>,
     pub stdout: String,
+    /// §7.1 (audit E3): failed `expect`s — (at_ns, span_start, span_end).
+    /// Non-empty ⇒ the scenario FAILED (main exits nonzero).
+    pub expect_failures: Vec<(u64, usize, usize)>,
 }
 
 impl SimResult {
@@ -131,6 +136,11 @@ impl SimResult {
                     offset,
                     bit,
                     value
+                ),
+                TraceKind::Expect { ok, .. } => format!(
+                    "[{:>8.3}ms]   expect — {}",
+                    ms,
+                    if *ok { "ok" } else { "FAILED" }
                 ),
                 TraceKind::RegWriteWide { device, offset, value } => format!(
                     "[{:>8.3}ms]   write {}.reg(0x{:x}) = 0x{:x}",
@@ -214,6 +224,9 @@ enum Payload {
     Inject { event: usize },
     /// A scripted Layer-3 fault injection (§5.4).
     Fault { addr: u64 },
+    /// §7.1 (audit E3): `expect <cond> at <t>` — evaluated over the cells
+    /// AFTER same-instant reactions (priority 0 orders it last).
+    Expect { idx: usize },
     /// Resume a suspended handler when its bus transaction completes (§5.2).
     Resume {
         act: Activation,
@@ -331,6 +344,8 @@ struct Sim<'m> {
     /// divergence across seeds is a lost-protection bug.
     interleave: Option<u64>,
     rng: u64,
+    /// §7.1 (audit E3): failed expectations — (at_ns, span_start, span_end).
+    expect_failures: Vec<(u64, usize, usize)>,
     trace: Vec<TraceRecord>,
     stdout: String,
     stop: bool,
@@ -375,6 +390,7 @@ pub fn run_seeded(module: &SirModule, interleave: Option<u64>) -> SimResult {
         seq: 0,
         interleave,
         rng: interleave.unwrap_or(0) | 1,
+        expect_failures: Vec::new(),
         trace: Vec::new(),
         stdout: String::new(),
         stop: false,
@@ -382,7 +398,7 @@ pub fn run_seeded(module: &SirModule, interleave: Option<u64>) -> SimResult {
         overflow_trap: std::cell::Cell::new(None),
     };
     sim.run();
-    SimResult { trace: sim.trace, stdout: sim.stdout }
+    SimResult { trace: sim.trace, stdout: sim.stdout, expect_failures: sim.expect_failures }
 }
 
 /// Collect `(device, reg_offset)` for every register read whose read has a
@@ -457,6 +473,10 @@ impl<'m> Sim<'m> {
             let seq = self.next_seq();
             self.queue.push(QItem { at_ns: inj.at_ns, priority, seq, payload: Payload::Inject { event: inj.event } });
         }
+        for (idx, e) in self.module.expectations.iter().enumerate() {
+            let seq = self.next_seq();
+            self.queue.push(QItem { at_ns: e.at_ns, priority: 0, seq, payload: Payload::Expect { idx } });
+        }
         for f in &self.module.fault_injections {
             let seq = self.next_seq();
             self.queue.push(QItem { at_ns: f.at_ns, priority: u8::MAX, seq, payload: Payload::Fault { addr: f.addr } });
@@ -516,6 +536,17 @@ impl<'m> Sim<'m> {
                     });
                     for idx in bound {
                         self.fire(idx);
+                    }
+                }
+                Payload::Expect { idx } => {
+                    let e = self.module.expectations[idx].clone();
+                    let ok = self.eval_expr(&e.cond, &HashMap::new()) != 0;
+                    self.trace.push(TraceRecord {
+                        at_ns: self.now,
+                        kind: TraceKind::Expect { ok, span: (e.span_start, e.span_end) },
+                    });
+                    if !ok {
+                        self.expect_failures.push((self.now, e.span_start, e.span_end));
                     }
                 }
                 Payload::Fault { addr } => {

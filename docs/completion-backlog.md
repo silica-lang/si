@@ -870,8 +870,10 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       TIMER instances (TIMER3/4) with their own IRQ+IPR, removing the shared-line
       latency caveat; measured per-segment WCET into the sched report (post-P8
       unless demanded sooner).
-- [ ] E3 `sim` block assertions (`expect <cond> at <t>`) — moves gate logic from shell
-      scripts into the language.
+- [x] E3 Sim expect assertions — PR #146. `expect <cond> at <t>`: cell-state
+      assertions after same-instant reactions; failures = caret diagnostic at the
+      source expect + nonzero exit; SimResult.expect_failures API; for_loop.si
+      migrated (gate in-language). +4 tests.
 - [ ] E4 On-metal structured trace ring (promised §11 Phase 0; only the fault record
       exists today).
 - [ ] E5 SVD → `regs` importer (companion to `dts_import`).

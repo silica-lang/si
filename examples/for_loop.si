@@ -30,5 +30,7 @@ program app {
 }
 
 sim app_sim for app {
-  run until 150ms            // one tick → sum = 16, evens = 1
+  expect sum == 16 at 120ms   // §7.1 E3: the gate lives in the language now
+  expect evens == 1 at 120ms
+  run until 150ms
 }

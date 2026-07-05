@@ -1691,6 +1691,11 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > peripheral model** — their `await`s time out in sim and validation is Renode-only (the abstract
 > `i2c_controller` remains the sim-modelled bus).
 >
+> **Sim assertions (audit E3, implemented):** `expect <cond> at <t>` inside a `sim` block
+> asserts CELL state at a virtual instant (evaluated after same-instant reactions); a failed
+> expectation renders a caret diagnostic at the source `expect` and fails the run (nonzero
+> exit) — gate logic lives in the language, not shell greps.
+>
 > **The seeded interleaving mode** (`--sim --interleave <seed>`, `sim::run_seeded`) narrows (1):
 > same-instant pops are seed-permuted (arrival jitter) and a same-instant **strictly-higher-
 > priority** tick/event may preempt a running body at top-level statement boundaries — never
