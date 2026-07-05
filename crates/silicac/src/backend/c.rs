@@ -495,6 +495,10 @@ impl CBackend {
                 self.line("for (uint32_t __retry = 0U; ; __retry++) {");
                 self.indent += 1;
                 self.line("__faulted = 0U;");
+                // Audit A16: each attempt starts with fresh locals (sim parity).
+                for name in self.collect_reaction_temps(reaction) {
+                    self.line(&format!("{name} = 0;"));
+                }
             }
             for stmt in &reaction.body {
                 self.emit_stmt(stmt);
@@ -761,8 +765,17 @@ impl CBackend {
             SirDisposition::Retry { max } => {
                 // Re-run from segment 0 (re-kicks the first transaction) without
                 // resetting `__retry` (only a fresh fire, case 0, resets it).
+                // Audit A16: zero the frame temps first — the sim clears locals
+                // on retry (a re-run reads fresh state), so a stale temp read
+                // before reassignment diverged on the metal retry path.
+                let mut temps: Vec<&String> = self.frame_vars.iter().collect();
+                temps.sort();
+                let clears: String = temps
+                    .iter()
+                    .map(|t| format!("{frame}.{t} = 0; "))
+                    .collect();
                 self.line(&format!(
-                    "if ({f}.__retry < {max}U) {{ {f}.__retry++; {f}.__faulted = 0U; goto __seg_{n}_0; }}",
+                    "if ({f}.__retry < {max}U) {{ {f}.__retry++; {f}.__faulted = 0U; {clears}goto __seg_{n}_0; }} /* audit A16: fresh locals */",
                     f = frame, max = max, n = n
                 ));
                 self.line("__enter_safe_state(6U, 0U, 0U, 0U); /* retries exhausted → Layer 3 (audit A8) */");

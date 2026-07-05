@@ -1,0 +1,41 @@
+// `retry` disposition on metal (audit 2026-07-04 A16, §4.4).
+//
+// A yielding sensor read under `on fault retry(max = 3)`.  The Renode harness
+// injects ONE bus fault mid-run (the mock controller's FaultBits); the reaction
+// retries from the top of the handler — with FRESH locals, matching the sim's
+// locals-clear (a stale frame temp read before reassignment used to diverge on
+// the metal retry path) — and recovers, so `samples` keeps climbing.
+//
+//   silicac --sim examples/bus_retry_nrf52840.si
+//   RENODE=… ./harness/bus_retry.sh              # C backend
+//   RENODE=… BUILD=llvm ./harness/bus_retry.sh   # LLVM backend
+
+board sensor_board {
+  soc nrf52840 {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks { sysclk : clock_source = 64MHz }
+  }
+
+  i2c0 : i2c_controller at 0x4000_3000 { needs { clock = soc.sysclk } }
+  env  : bme280 { needs { bus = i2c0 } }
+}
+
+program app {
+  use board sensor_board as b
+
+  let sensor = b.env
+  cell samples : u32 = 0
+
+  every 100ms on fault retry(max = 3) {
+    let t = sensor.read_temp()?
+    samples = samples + 1
+  }
+}
+
+sim app_sim for app {
+  inject bus_fault nak times 1   // first transfer NAKs; retry recovers
+  run until 550ms                // samples = 5 (every tick succeeds eventually)
+}
