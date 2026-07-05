@@ -646,9 +646,14 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       unmaskable priority 0, letting a completion resume inside another reaction's
       critical. New canary asserts the 0xE000E408 store + every ISER enable has a
       matching IPR store. Renode BUILD=llvm bus gates PASS.
-- [ ] A6 Layer-3 safe-state (C3) `[metal]`: `__drive_safe()` from `__hardfault_decode`
-      (`c.rs:1763`); `.noinit` fault latch consulted at boot; §5.6 post-safe policy
-      (`hold` feeds/disables watchdog; `panic-and-reset` latches + resets).
+- [x] A6 Layer-3 safe-state (C3) `[metal]` — PR #111. `__enter_safe_state(kind,pc,
+      addr,site)` funnels every fault path (HardFault/guard/trap/disposition/
+      overflow) → latch → drive → policy, both backends. `safe_policy = hold|reset`
+      (program level, default hold; hold keeps a declared watchdog fed on a
+      self-timed spin — no longer defeated by reset; reset = SYSRESETREQ). `.noinit`
+      latch survives reboot → nm-readable `__fault_prev_*`. NEW gate
+      harness/safe_policy.sh **Renode PASS** C + llvm (hold: fed+latched+no-reboot;
+      reset: prev_kind=2 across a real reboot) + 5 regression gates re-PASS.
 - [ ] A7 `now()` wrap seqlock (H6) `[metal]`: hi/lo/hi retry read + pending-wrap
       inference (`c.rs:379-385`, `llvm.rs:2752`).
 - [ ] A8 `escalate` reaches Layer 3 (H5): latched fault record + drive-safe path instead
