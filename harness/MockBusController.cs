@@ -49,7 +49,7 @@ namespace Antmicro.Renode.Peripherals.Mocks
 
         public void Reset()
         {
-            cr = sr = sa = ra = dr = 0;
+            cr = sr = sa = ra = dr = cnt = drIndex = 0;
             IRQ.Unset();
         }
 
@@ -61,7 +61,16 @@ namespace Antmicro.Renode.Peripherals.Mocks
                 case SR: return sr;
                 case SA: return sa;
                 case RA: return ra;
-                case DR: return dr;
+                case DR:
+                    // Block read (§3.5/SIL-003, audit B6): successive DR reads
+                    // pop incrementing bytes, matching the sim's (BUS_DATA+i)
+                    // pattern (BUS_DATA low byte = 0xB0).
+                    if(cnt > 0 && drIndex < cnt)
+                    {
+                        return (uint)(0xB0 + drIndex++);
+                    }
+                    return dr;
+                case CNT: return cnt;
                 default: return 0;
             }
         }
@@ -80,6 +89,7 @@ namespace Antmicro.Renode.Peripherals.Mocks
                 case SA: sa = value; break;
                 case RA: ra = value; break;
                 case DR: dr = value; break;
+                case CNT: cnt = value; drIndex = 0; break;
                 default: break;
             }
         }
@@ -102,7 +112,7 @@ namespace Antmicro.Renode.Peripherals.Mocks
         }
 
         private readonly IMachine machine;
-        private uint cr, sr, sa, ra, dr;
+        private uint cr, sr, sa, ra, dr, cnt, drIndex;
 
         // Register offsets (match std/*_controller.si).
         private const long CR = 0x00;
@@ -110,6 +120,7 @@ namespace Antmicro.Renode.Peripherals.Mocks
         private const long SA = 0x08;
         private const long RA = 0x0C;
         private const long DR = 0x10;
+        private const long CNT = 0x14;
         private const uint SR_DONE = 0x1;
     }
 }

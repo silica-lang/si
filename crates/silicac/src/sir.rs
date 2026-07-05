@@ -361,6 +361,11 @@ pub enum SirStmt {
         /// `match` if-chain to dispatch on.  `None` = the ordinary `?`/swallow
         /// transaction.
         code_dst: Option<String>,
+        /// §3.5/SIL-003 (audit B6): a BLOCK read — on completion the resume
+        /// fills the named buffer cell with `len` bytes in ONE suspension
+        /// (never a suspension per byte).  `(buffer cell, length expr)`;
+        /// `None` = a single-word transaction.
+        block_rx: Option<(String, Box<SirExpr>)>,
     },
 }
 

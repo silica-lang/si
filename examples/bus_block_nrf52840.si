@@ -1,0 +1,56 @@
+// Block bus transfer (§3.5/SIL-003, audit 2026-07-04 B6) — ONE suspension
+// moves the whole multi-byte frame; the per-register ops are the conveniences.
+// The `rx: buffer` parameter is passed BY REFERENCE through the composition
+// (program buffer → composed op → controller primitive).
+//
+//   silicac --sim examples/bus_block_nrf52840.si
+//   RENODE=… ./harness/bus_block.sh              # C backend
+//   RENODE=… BUILD=llvm ./harness/bus_block.sh   # LLVM backend
+
+device envsense {
+  needs {
+    bus : i2c
+  }
+  ops {
+    // A burst read of the sensor's data frame: one yield, n bytes.
+    op sample(rx: buffer, n: u32) -> () or fault{nak, timeout, arblost} yields {
+      return bus.read_block(0x76, 0xF7, rx, n)?
+    }
+  }
+}
+
+board sensor_board {
+  soc nrf52840 {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks { sysclk : clock_source = 64MHz }
+  }
+
+  i2c0 : i2c_controller at 0x4000_3000 { needs { clock = soc.sysclk } }
+  env  : envsense { needs { bus = i2c0 } }
+}
+
+program app {
+  use board sensor_board as b
+
+  let sensor = b.env
+  cell frame   : buffer<6> = 0    // the burst destination
+  cell sum     : u32 = 0
+  cell samples : u32 = 0
+
+  every 200ms on fault skip {
+    sensor.sample(frame, 6)?
+    let s = 0
+    for i in 0..6 {
+      s = s + frame.get(i)
+    }
+    sum = s                        // mock pattern 0xB0..0xB5 → 1071
+    samples = samples + 1
+  }
+}
+
+sim app_sim for app {
+  run until 450ms                  // two samples; sum = 1071
+}

@@ -183,9 +183,15 @@ throughout the document; every snippet is meant to parse under it.
 > implemented** (§5.3): fixed-size element-typed storage with bounds-guarded buffer-style
 > `get`/`set`/`len` (OOB = defined 0/no-op pending the D6 container sweep), 1–8-byte elements
 > (u64/instant math works), statically RAM-budgeted, in the A13 concurrency graph, on all three
-> consumers.  **Cluster B core complete**: `if`/`for`/`const`/`fn`/arrays — the audit's
-> expressiveness floor is closed; B6 (`transfer` block-bus primitive) remains.
-> `examples/pure_fn.si`, `examples/arrays.si` + matching tests.
+> consumers.  **B6 block bus transfer is implemented** (§3.5/SIL-003): `buffer`-typed op
+> parameters pass BY REFERENCE through composition, and the std i2c interface/controller gain
+> `read_block(addr, reg, rx: buffer, n)` — ONE suspension moves the whole frame (the kick
+> programs the controller's new `CNT` register; the resume drains the FIFO, capacity-clamped;
+> the Renode mock serves the same deterministic byte pattern as the sim).  Full-duplex
+> `transfer(tx, rx)` naming arrives with the real controller bodies (P8-C3).
+> **Cluster B complete**: `if`/`for`/`const`/`fn`/arrays/block-transfer — the audit's
+> expressiveness floor is closed.
+> `examples/pure_fn.si`, `examples/arrays.si`, `examples/bus_block_nrf52840.si` + tests.
 > `examples/if_else.si`, `examples/for_loop.si`, `examples/const_items.si` + matching tests.
 
 > **Front-end robustness (audit 2026-07-04 A9).** The lexer and parser are panic-clean on

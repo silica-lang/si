@@ -17,4 +17,7 @@ interface i2c {
   // timeout / arbitration-lost, §4.4/D14).
   op read_reg(addr: u32, reg: u32) -> u32 or fault{nak, timeout, arblost} yields
   op write_reg(addr: u32, reg: u32, val: u32) -> () or fault{nak, timeout, arblost} yields
+  // Block transfer is the primitive (§3.5/SIL-003): ONE yield wraps the whole
+  // multi-byte transaction; the per-register ops above are the conveniences.
+  op read_block(addr: u32, reg: u32, rx: buffer, n: u32) -> () or fault{nak, timeout, arblost} yields
 }

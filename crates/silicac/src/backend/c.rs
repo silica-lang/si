@@ -625,7 +625,7 @@ impl CBackend {
                     self.line("}");
                     self.line("else { return; /* await still pending — wait for the next tick (§5.2) */ }");
                 }
-                if let Some(SirStmt::BusXfer { device, op, dst, propagate, code_dst, fault_codes, .. }) = segs[i - 1].1 {
+                if let Some(SirStmt::BusXfer { device, op, dst, propagate, code_dst, fault_codes, block_rx, .. }) = segs[i - 1].1 {
                     // P6-9: a granted waiter re-enters here — if it was waiting
                     // (never kicked), retry the kick of the prior segment now that
                     // the bus is free, instead of decoding a result that never came.
@@ -646,7 +646,7 @@ impl CBackend {
                             self.line(&l);
                         }
                     } else {
-                        for l in self.emit_bus_resume_metal(*device, op, &dref, &frame) {
+                        for l in self.emit_bus_resume_metal(*device, op, &dref, &frame, block_rx) {
                             self.line(&l);
                         }
                         if *propagate {
@@ -665,7 +665,7 @@ impl CBackend {
             // Terminate the segment: kick the next transaction (suspend on the
             // bus), arm the await (suspend until the TIMER2 tick), or, on the tail segment,
             // complete and become ready to fire again.
-            if let Some(SirStmt::BusXfer { device, op, args, .. }) = xfer {
+            if let Some(SirStmt::BusXfer { device, op, args, block_rx, .. }) = xfer {
                 if self.bus_contenders.contains_key(device) {
                     // P6-9 contended bus: claim only if free + no higher-priority
                     // waiter; else record as a waiter and suspend.  The `__kick`
@@ -695,7 +695,7 @@ impl CBackend {
                     self.line("__ISB();");
                     self.line(&format!("if ({}) {{", claim));
                     self.indent += 1;
-                    for l in self.emit_bus_kick_metal(*device, op, args, n) {
+                    for l in self.emit_bus_kick_metal(*device, op, args, n, block_rx) {
                         self.line(&l);
                     }
                     self.line(&format!("__bus_waiting_{} = 0U;", n));
@@ -716,7 +716,7 @@ impl CBackend {
                     self.indent -= 1;
                     self.line("}");
                 } else {
-                    for l in self.emit_bus_kick_metal(*device, op, args, n) {
+                    for l in self.emit_bus_kick_metal(*device, op, args, n, block_rx) {
                         self.line(&l);
                     }
                     self.line(&format!("{}.__state = {}U;", frame, i + 1));
@@ -869,6 +869,11 @@ impl CBackend {
         }
     }
 
+    /// The controller's optional CNT (block length) register (audit B6).
+    fn bus_cnt_reg(&self, device: usize) -> Option<u64> {
+        self.device_regs.get(&device).and_then(|r| r.get("CNT")).copied()
+    }
+
     /// Kick a `read_reg`/`write_reg` transaction over the controller's declared
     /// registers and enable its completion IRQ; the caller then suspends (sets
     /// the next state and returns).  Mirrors the write side of the simulator's
@@ -903,14 +908,14 @@ impl CBackend {
         all.into_iter().map(|(id, _)| id).collect()
     }
 
-    fn emit_bus_kick_metal(&self, device: usize, op: &str, args: &[SirExpr], n: usize) -> Vec<String> {
+    fn emit_bus_kick_metal(&self, device: usize, op: &str, args: &[SirExpr], n: usize, block_rx: &Option<(String, Box<SirExpr>)>) -> Vec<String> {
         let (cr, _sr, sa, ra, dr) = match self.bus_regs_metal(device) {
             Ok(t) => t,
             Err(e) => return vec![e],
         };
-        let is_read = op == "read_reg";
+        let is_read = op == "read_reg" || op == "read_block";
         if !is_read && op != "write_reg" {
-            return vec![format!("#error \"unsupported bus op '{}' (expected read_reg/write_reg)\"", op)];
+            return vec![format!("#error \"unsupported bus op '{}' (expected read_reg/write_reg/read_block)\"", op)];
         }
         // read_reg(addr, reg); write_reg(addr, reg, val).
         let addr_arg = args.first().map(|a| self.emit_expr(a)).unwrap_or_else(|| "0U".into());
@@ -922,6 +927,19 @@ impl CBackend {
         out.push(format!("*(volatile uint32_t *)0x{:08x}UL = (uint32_t)({}); /* RA */", ra, reg_arg));
         if let Some(val) = &val_arg {
             out.push(format!("*(volatile uint32_t *)0x{:08x}UL = (uint32_t)({}); /* DR (write) */", dr, val));
+        }
+        // §3.5/SIL-003 (audit B6): a block read programs the controller's CNT
+        // with the byte count before the kick (0 = single word).
+        if let Some((_, len)) = block_rx {
+            if let Some(cnt) = self.bus_cnt_reg(device) {
+                out.push(format!(
+                    "*(volatile uint32_t *)0x{:08x}UL = (uint32_t)({}); /* CNT (block, audit B6) */",
+                    cnt,
+                    self.emit_expr(len)
+                ));
+            } else {
+                out.push(format!("#error \"bus controller device {} has no CNT register for a block read (audit B6)\"", device));
+            }
         }
         out.push("__DMB(); /* arm: SA/RA/DR committed before the CR kick */".into());
         let cr_kick = if is_read { "__I2C_CR_START | __I2C_CR_DIR_RD" } else { "__I2C_CR_START" };
@@ -941,7 +959,7 @@ impl CBackend {
     /// Read a completed transaction's result at the resumed segment: success →
     /// `dst` from DR (reads) or 0 (writes); a `done`-with-error or a non-`done`
     /// wake sets the frame's fault flag.  Mirrors the sim's bus outcome.
-    fn emit_bus_resume_metal(&self, device: usize, op: &str, dst: &str, frame: &str) -> Vec<String> {
+    fn emit_bus_resume_metal(&self, device: usize, op: &str, dst: &str, frame: &str, block_rx: &Option<(String, Box<SirExpr>)>) -> Vec<String> {
         let (_cr, sr, _sa, _ra, dr) = match self.bus_regs_metal(device) {
             Ok(t) => t,
             Err(e) => return vec![e],
@@ -949,6 +967,21 @@ impl CBackend {
         let is_read = op == "read_reg";
         let mut out = vec!["{ /* bus completion: read result (§5.2) */".into()];
         out.push(format!("    uint32_t __sr = *(volatile uint32_t *)0x{:08x}UL; /* SR */", sr));
+        // §3.5/SIL-003 (audit B6): a block read drains the controller's FIFO
+        // into the buffer in ONE completion — n bounded by the buffer's cap.
+        if let Some((buf, len)) = block_rx {
+            let cap = self.buffer_info.get(buf).copied().unwrap_or(0);
+            out.push("    if ((__sr & __I2C_SR_DONE) && !(__sr & __I2C_SR_ERR)) {".into());
+            out.push(format!("        uint32_t __bn = (uint32_t)({});", self.emit_expr(len)));
+            out.push(format!("        if (__bn > {cap}U) {{ __bn = {cap}U; }}"));
+            out.push(format!(
+                "        for (uint32_t __bi = 0U; __bi < __bn; __bi++) {{ __buf_{buf}[__bi] = (uint8_t)(*(volatile uint32_t *)0x{dr:08x}UL); }}"
+            ));
+            out.push(format!("        {} = 0U;", dst));
+            out.push(format!("    }} else {{ {}.__faulted = 1U; }}", frame));
+            out.push("}".into());
+            return out;
+        }
         if is_read {
             out.push("    if ((__sr & __I2C_SR_DONE) && !(__sr & __I2C_SR_ERR)) {".into());
             out.push(format!("        {} = *(volatile uint32_t *)0x{:08x}UL; /* DR (read result) */", dst, dr));

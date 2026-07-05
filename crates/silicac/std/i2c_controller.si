@@ -18,6 +18,7 @@ device i2c_controller implements i2c {
     SA   : reg32 at 0x08 access rw {}   // slave address  (the `addr` arg)
     RA   : reg32 at 0x0C access rw {}   // remote register (the `reg` arg)
     DR   : reg32 at 0x10 access rw {}   // data: write value in / read result out
+    CNT  : reg32 at 0x14 access rw {}   // block length (§3.5/SIL-003, audit B6); 0 = single word
   }
 
   needs {
@@ -35,5 +36,9 @@ device i2c_controller implements i2c {
   ops {
     op read_reg(addr: u32, reg: u32) -> u32 or fault{nak, timeout, arblost} yields
     op write_reg(addr: u32, reg: u32, val: u32) -> () or fault{nak, timeout, arblost} yields
+    // §3.5/SIL-003 (audit B6): the BLOCK primitive — one suspension fills the
+    // whole buffer (never a suspension per byte).  Full-duplex `transfer`
+    // lands with the real-controller bodies (P8-C3).
+    op read_block(addr: u32, reg: u32, rx: buffer, n: u32) -> () or fault{nak, timeout, arblost} yields
   }
 }

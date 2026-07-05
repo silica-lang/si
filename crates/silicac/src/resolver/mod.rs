@@ -1462,6 +1462,11 @@ impl Resolver {
     fn check_type_expr(&mut self, ty: &TypeExpr) {
         match &ty.kind {
             TypeKind::Named(ident) => {
+                // `buffer` (unsized) is a by-reference op-parameter type (§3.5,
+                // audit B6).
+                if ident.name == "buffer" {
+                    return;
+                }
                 if primitive_sirtype(&ident.name).is_none() && self.reported_type_spans.insert(ty.span) {
                     self.err(
                         ty.span,
@@ -3054,16 +3059,57 @@ impl Resolver {
         // Primitive bus transaction: empty body + yields → serviced by the
         // substrate (sim bus model / metal MMIO).
         if op.body.stmts.is_empty() && op.yields {
+            // §3.5/SIL-003 (audit B6): a `buffer`-typed parameter makes this a
+            // BLOCK transaction — the matching argument must be a buffer cell
+            // (bound by NAME, by reference), and the `n` argument that follows
+            // it is the length.  One suspension fills the whole buffer.
+            let mut block_rx: Option<(String, Box<SirExpr>)> = None;
+            let mut scalar_args: Vec<SirExpr> = Vec::new();
+            let mut arg_iter = arg_vals.into_iter();
+            for (i, p) in op.params.iter().enumerate() {
+                let is_buffer_param =
+                    matches!(&p.ty.kind, TypeKind::Named(id) if id.name == "buffer");
+                let v = arg_iter.next().unwrap_or(SirExpr::U64(0));
+                if is_buffer_param {
+                    // The lowered arg for a buffer cell is a Load of its name.
+                    let Some(arg_expr) = args.get(i) else { continue };
+                    let bound = match &arg_expr.kind {
+                        ExprKind::Ident(id) => match scope.lookup(&id.name) {
+                            Some(Binding::Cell(cell, SirType::Buffer { .. })) => Some(cell.clone()),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    match bound {
+                        Some(cell) => {
+                            // The next scalar arg is the byte count.
+                            let len = arg_iter.next().unwrap_or(SirExpr::U64(0));
+                            block_rx = Some((cell, Box::new(len)));
+                            break; // one block param per primitive (v1)
+                        }
+                        None => {
+                            self.err(
+                                arg_expr.span,
+                                "a `buffer` argument to a bus op must be a buffer<N> cell (passed by reference; §3.5/SIL-003, audit B6)",
+                            );
+                            return SirExpr::U64(0);
+                        }
+                    }
+                } else {
+                    scalar_args.push(v);
+                }
+            }
             let dst = self.fresh("bus");
             let fault_codes = op.ret.fault_codes.iter().map(|c| c.name.clone()).collect();
             out.push(SirStmt::BusXfer {
                 device: inst.device,
                 op: op_name.to_string(),
-                args: arg_vals,
+                args: scalar_args,
                 dst: dst.clone(),
                 propagate,
                 fault_codes,
                 code_dst: self.pending_match_code.take(),
+                block_rx,
             });
             return SirExpr::Load(dst);
         }
@@ -3082,7 +3128,24 @@ impl Resolver {
 
         // Otherwise inline the op body with params + needs substituted.
         let mut inner = Scope::new();
-        for (p, v) in op.params.iter().zip(arg_vals) {
+        for ((p, v), arg_expr) in op.params.iter().zip(arg_vals).zip(args.iter()) {
+            // §3.5 (audit B6): a `buffer` param aliases the caller's buffer
+            // cell by name — pass-by-reference through composition.
+            if matches!(&p.ty.kind, TypeKind::Named(id) if id.name == "buffer") {
+                if let ExprKind::Ident(id) = &arg_expr.kind {
+                    if let Some(Binding::Cell(cell, ty @ SirType::Buffer { .. })) =
+                        scope.lookup(&id.name).map(|b| b.clone())
+                    {
+                        inner.insert(&p.name.name, Binding::Cell(cell, ty));
+                        continue;
+                    }
+                }
+                self.err(
+                    arg_expr.span,
+                    "a `buffer` argument must be a buffer<N> cell (passed by reference; §3.5, audit B6)",
+                );
+                continue;
+            }
             let tmp = self.fresh("arg");
             out.push(SirStmt::Assign { target: SirPlace::Var(tmp.clone()), value: v });
             let p_ty = self.resolve_type_expr_checked(&p.ty);
