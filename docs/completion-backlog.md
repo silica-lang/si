@@ -711,10 +711,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       every retry attempt (sim parity). NEW harness/bus_retry.sh: mock FaultBits
       injects a real NAK on metal, retry recovers — **Renode PASS** C + llvm (draft
       also accidentally validated A8's retries-exhausted→Layer-3).
-- [ ] A17 Enforceability diagnostics (M3): error/warn when `within` or a non-coalesce
-      overflow policy can't be enforced on the target (non-yielding, no watchdog —
-      `c.rs:160-174,653-669`); in-flight flag for non-yielding entries; fix
-      `examples/deadline.si`.
+- [x] A17 Enforceability diagnostics (M3) — PR #122. backend::metal_enforceability
+      fails metal builds for: within w/o watchdog, within on non-suspending reactions,
+      non-coalesce overflow on non-suspending reactions (each says why). deadline.si
+      declares its watchdog (F9). In-flight flag proved moot: non-yielding reactions
+      run in zero scheduler-visible time on both consumers — the residual boundary is
+      §7.1's zero-time doc (C5). Renode deadline_reset + overflow_trap re-PASS.
 - [ ] A18 Time-based poll/await budgets (M10) `[metal]`: TIMER2 CAPTURE deltas instead
       of spin counts (`c.rs:989-998`); document the sim's single-check poll boundary.
 - [ ] A19 Metal hardening batch (M10) `[metal]`: 64-bit await-condition tear guard;
