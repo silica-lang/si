@@ -414,9 +414,11 @@ their use sites (§4.6). `pll(hse, mul = 84, div = 8)` is evaluated at compile t
 `clock_source` whose `.hz` is known statically — which is what makes `clock.hz / baud` in the uart
 `enable` op a constant.
 
-> **Status (audit C7):** voltage forms (`3v3`, `1v8`) currently lex as fixed-point decimals — the
-> unit is cosmetic, not checked at use sites; typed voltage checking is bundled with the P8-D6
-> literal decision.
+> **Decision (audit D6):** voltage forms (`3v3`, `1v8`) are UNIT-ANNOTATED fixed-point decimals
+> — readable sugar, not a checked dimension.  Rationale: the places a voltage matters (pin
+> bindings, supply rails) are structural board declarations the type system already scopes;
+> a full dimensional-analysis layer would buy little for its complexity.  Revisit only if a
+> real mis-wiring class shows up that structure does not catch.
 
 ### 3.4 A reactive program: blink + button
 
@@ -1720,6 +1722,13 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > dropped); constant needs values (`addr = 0x76`) wire as `NeedVal::Const`; named op-call
 > arguments are rejected instead of dropped; non-const interface/provides property values
 > error instead of vanishing from the `where` environment.
+> **Container ergonomics (audit D6):** every container now carries its checked-idiom
+> predicates — `ring.is_empty()/is_full()`, `pool.is_full()/is_empty()` (new) alongside
+> `count()/cap()`, and `buffer/array.len()` with B1's `if` for bounds-checked access
+> (`if i < a.len() { a.set(i, v) }`).  `pool.alloc()` keeps the bounded sentinel (= `cap`)
+> rather than growing a fault surface: containers are not fallible device ops, and the
+> sentinel is testable before OR after the call (`if !p.is_full() { … }`).  Container cells
+> may omit the dead `= 0` initializer (`cell r : ring<u32, 4>`); scalars still require one.
 
 ### 7.2 Graph-aware debug info
 

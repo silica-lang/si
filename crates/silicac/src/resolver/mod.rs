@@ -3097,7 +3097,7 @@ impl Resolver {
             "get" | "count" | "cap" => {
                 self.err(span, format!("pool `{method}` returns a value — use it in an expression"));
             }
-            other => self.err(span, format!("pool has no op '{other}' (expected alloc/free/set/get/count/cap)")),
+            other => self.err(span, format!("pool has no op '{other}' (expected alloc/free/set/get/count/cap/is_full/is_empty)")),
         }
     }
 
@@ -3121,12 +3121,28 @@ impl Resolver {
             }
             "count" => SirExpr::PoolCount(cell.to_string()),
             "cap" => SirExpr::PoolCap(cell.to_string()),
+            // Audit D6: exhaustion predicates, symmetric with ring's — so the
+            // checked-alloc idiom is `if !p.is_full() { let h = p.alloc() … }`.
+            "is_full" => SirExpr::Cmp {
+                op: SirBinOp::Ge,
+                width: 32,
+                signed: false,
+                lhs: Box::new(SirExpr::PoolCount(cell.to_string())),
+                rhs: Box::new(SirExpr::PoolCap(cell.to_string())),
+            },
+            "is_empty" => SirExpr::Cmp {
+                op: SirBinOp::EqEq,
+                width: 32,
+                signed: false,
+                lhs: Box::new(SirExpr::PoolCount(cell.to_string())),
+                rhs: Box::new(SirExpr::U64(0)),
+            },
             "free" | "set" => {
                 self.err(span, format!("pool `{method}` returns nothing — use it as a statement"));
                 SirExpr::U64(0)
             }
             other => {
-                self.err(span, format!("pool has no op '{other}' (expected alloc/free/set/get/count/cap)"));
+                self.err(span, format!("pool has no op '{other}' (expected alloc/free/set/get/count/cap/is_full/is_empty)"));
                 SirExpr::U64(0)
             }
         }
