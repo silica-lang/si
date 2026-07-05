@@ -795,9 +795,13 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       harness/real_wdt.sh vs Renode's OWN NRF52840_Watchdog: wedged bus → REAL
       machine reset (canary-seed detection), healthy → no reset; PASS C+llvm,
       discriminating both directions. Legacy gates re-PASS. +3 tests.
-- [ ] C5 Sim parity boundary (M1): document zero-time/non-preemptive limits in
-      §7.1/book; seeded interleaving-exploration sim mode permuting at
-      cell-access/critical boundaries (regression net for A3/A13).
+- [x] C5 Sim parity boundary — PR #135. --sim --interleave <seed> / run_seeded:
+      seed-permuted same-instant pops + strictly-higher-priority preemption at
+      top-level statement boundaries (critical{} atomic by construction);
+      well-formed programs seed-INVARIANT; tests pin invariance (8 seeds) AND
+      discrimination (hand-built unprotected RMW diverges — the A3/A13 net).
+      Boundary documented in DESIGN §7.1 + book simulator page (zero-time,
+      single-check poll, real-controller awaits Renode-only).
 - [ ] C6 Shared "metal plan" (M2): extract vector table, {IRQ→IPR, ISER}, segment
       boundaries, claim conditions as data both printers consume.
 - [ ] C7 Drift-register sweep: walk audit Part 7 line by line; everything not already
