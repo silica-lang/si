@@ -86,6 +86,31 @@ The first address belongs to no device ("no device claims this address"); the se
 inside a device's MMIO region ("within device `gpio0`"). For how this decoding fits into
 the broader model, see [the fault model](../execution/faults.md).
 
+## What the simulator does not model
+
+The default sim is **zero-time and non-preemptive**: a reaction body executes atomically
+at one virtual instant, so a higher-priority reaction "arriving during" a body runs
+*after* it — on metal it would preempt mid-body.  Three consequences:
+
+- Races that the auto-computed critical sections exist to prevent are invisible to the
+  default sim: the sim≡metal parity gates prove *outcomes*, not interleavings.
+- `poll` checks its condition once per activation rather than spinning in virtual time
+  (its `within` budget is enforced on metal).
+- Real controllers written against actual peripheral maps (`std/nrf_twi.si`) have **no
+  host peripheral model** — their `await`s time out in sim and validation is Renode-only.
+  The abstract `i2c_controller` remains the sim-modelled bus.
+
+### Seeded interleaving exploration
+
+`silicac --sim --interleave <seed> prog.si` narrows the first gap: same-instant events
+pop in a seed-permuted order (arrival jitter), and a same-instant strictly-higher-priority
+tick or event may preempt a running body at top-level statement boundaries — never inside
+a `critical{}` block, which is one statement and atomic by construction.  For a
+well-formed program **every seed must produce the same outcome** (the auto-criticals
+guarantee it); a divergence across seeds is a lost-protection bug.  The compiler's test
+suite pins both directions: seed-invariance for a protected program, and a hand-built
+*unprotected* module where seeds do expose the lost update.
+
 Because the simulator *is* a runtime that knows full language-level state — which reactions
 exist, each device's `when` state, every cell's value — it is also the natural place to
 prototype the graph-aware debug model that the on-metal decoder and tooling consume.

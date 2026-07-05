@@ -44,6 +44,8 @@ struct Config {
     /// `--emit-llvm` — emit textual LLVM IR via the canary backend (§6.3/§12).
     emit_llvm: bool,
     sim: bool,
+    /// `--interleave <seed>` (§7.1, audit C5): seeded interleaving exploration.
+    interleave: Option<u64>,
     target: Target,
     cc: Option<String>,
     std_dir: PathBuf,
@@ -58,6 +60,7 @@ impl Config {
         let mut emit_c = false;
         let mut emit_llvm = false;
         let mut sim = false;
+        let mut interleave: Option<u64> = None;
         let mut target = Target::Host;
         let mut cc: Option<String> = None;
         let mut std_dir: Option<PathBuf> = None;
@@ -73,6 +76,12 @@ impl Config {
                 "--emit-c" => emit_c = true,
                 "--emit-llvm" => emit_llvm = true,
                 "--sim" => sim = true,
+                // §7.1 (audit C5): seeded interleaving exploration.
+                "--interleave" => {
+                    i += 1;
+                    let v = args.get(i).ok_or("--interleave requires a seed")?;
+                    interleave = Some(v.parse::<u64>().map_err(|_| "--interleave seed must be an integer".to_string())?);
+                }
                 "--target" => {
                     i += 1;
                     target = match args.get(i).map(|s| s.as_str()) {
@@ -111,7 +120,7 @@ impl Config {
         });
         let std_dir = std_dir.unwrap_or_else(silicac::default_std_dir);
 
-        Ok(Config { input, output, emit_c, emit_llvm, sim, target, cc, std_dir, opt })
+        Ok(Config { input, output, emit_c, emit_llvm, sim, interleave, target, cc, std_dir, opt })
     }
 }
 
@@ -151,7 +160,7 @@ fn run(cfg: &Config) -> Result<(), String> {
 
     // ── 5a. Host simulator path (§7.1) — a SIR consumer peer to the C backend ──
     if cfg.sim {
-        let result = sim::run(&sir);
+        let result = sim::run_seeded(&sir, cfg.interleave);
         print!("{}", result.render(&sir));
         return Ok(());
     }
