@@ -1,0 +1,55 @@
+# Audit 2026-07-04 C1: the Renode sim≡metal smoke gates, per backend — nightly
+# plus on-demand (they need the ARM toolchain + a Renode install, so they are
+# not in the per-push path).  Each harness script self-SKIPs if a tool is
+# missing; this job installs everything so a SKIP is a real failure signal.
+name: renode-smoke
+
+on:
+  schedule:
+    - cron: '17 4 * * *'   # nightly, 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RENODE_VERSION: '1.15.3'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: ARM toolchain + LLVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi llvm mono-complete
+
+      - name: Renode (portable)
+        run: |
+          curl -sSL "https://github.com/renode/renode/releases/download/v${RENODE_VERSION}/renode-${RENODE_VERSION}.linux-portable.tar.gz" \
+            | tar -xz -C "$HOME"
+          echo "RENODE=$HOME/renode_${RENODE_VERSION}_portable/renode" >> "$GITHUB_ENV"
+
+      - name: Smoke gates — C backend
+        run: |
+          ./harness/metal_vs_sim.sh
+          ./harness/bus_parity.sh
+          ./harness/typestate_runtime.sh
+
+      - name: Smoke gates — LLVM backend
+        run: |
+          BUILD=llvm ./harness/metal_vs_sim.sh
+          BUILD=llvm ./harness/bus_parity.sh

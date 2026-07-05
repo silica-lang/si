@@ -200,7 +200,11 @@ throughout the document; every snippet is meant to parse under it.
 > recursion is bounded (256 levels — a 50k-deep `((((…` is a clean error, not a stack overflow);
 > "unexpected EOF" errors anchor at the end of the file rather than 1:1.  Regressions live in
 > `tests/adversarial.rs`; a `cargo fuzz` target (`fuzz/fuzz_targets/frontend.rs`) drives the
-> whole lex→parse→resolve pipeline for continuous fuzzing.  **Hardware-facing literals are
+> whole lex→parse→resolve pipeline for continuous fuzzing.  **CI (audit C1):** every push/PR
+> runs the full hermetic `cargo test` suite plus a host-simulator smoke over representative
+> examples (`.github/workflows/test.yml`); the Renode sim≡metal smoke gates (both backends) run
+> nightly and on demand (`renode-smoke.yml`) — the per-feature Renode gates remain the per-PR
+> hard gate run locally by the development loop.  **Hardware-facing literals are
 > range-checked (audit A10):** register bit/field indices (≤ 63), pin indices (bounded by the
 > port's data-register width — `pin(261)` used to silently poke bit 5 via `as u8`), IRQ lines
 > (≤ 495), `alt_fn` (≤ 15), and `fixed<I,F>` shapes (I+F in 1..=64) are spanned diagnostics
