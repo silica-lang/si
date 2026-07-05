@@ -217,6 +217,9 @@ pub struct CellDecl {
 #[derive(Debug, Clone)]
 pub struct Reaction {
     pub trigger: Trigger,
+    /// `priority <n>` (§5.1, audit E2): override the trigger-class default
+    /// (timers 1, device events 2) with an explicit 0..=5 urgency.
+    pub priority: Option<u8>,
     /// `within <d>` deadline budget (§4.5/§5.6): the reaction must return to idle
     /// within `d` of firing, else it overruns and the watchdog resets the system.
     pub within: Option<Duration>,

@@ -248,6 +248,38 @@ fn run(cfg: &Config) -> Result<(), String> {
             "silicac: RAM budget (estimate) {} B used ({} statics + {} stack) of {} B",
             budget.used(), budget.statics, budget.stack_reserve, budget.ram_size
         );
+        // §5.1 (audit E2): the scheduling table — per-reaction priority,
+        // period, and deadline, plus the derived NVIC plan.  The response-time
+        // groundwork: everything an RTA needs except measured WCET (which the
+        // stackinfo machinery will supply, E2 follow-up).
+        for r in &sir.reactions {
+            let trig = match &r.trigger {
+                silicac::sir::SirTrigger::EveryNs(p) => format!("every {}ms", p / 1_000_000),
+                silicac::sir::SirTrigger::Event(e) => format!("on event#{e}"),
+                silicac::sir::SirTrigger::SysStart => "on sys.start".to_string(),
+            };
+            let within = r
+                .deadline_ns
+                .map(|d| format!(" within {}ms", d / 1_000_000))
+                .unwrap_or_default();
+            eprintln!(
+                "silicac: sched: reaction#{} {} priority {}{}{}",
+                r.id,
+                trig,
+                r.priority,
+                within,
+                if r.yields { " (yields)" } else { "" }
+            );
+        }
+        for p in backend::irq_plan(&sir) {
+            eprintln!(
+                "silicac: sched: IRQ{} {} ipr=0x{:02x}{}",
+                p.irqn,
+                p.what,
+                p.ipr,
+                if p.enable_at_boot { "" } else { " (per-transaction)" }
+            );
+        }
         Some(budget)
     } else {
         None

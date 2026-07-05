@@ -1166,10 +1166,16 @@ semaphores, or mutexes in the surface language. A **reaction** is bound to an ev
 reaction(s) run. Priorities derive from the event source (an IRQ priority; a timer tick), and the
 compiler knows the full static set of reactions and the cells each touches.
 
-> **Status (audit C7):** today the derivation is a fixed per-trigger-class mapping — timer
-> reactions run at priority 1, device-event reactions at 2 (device/IRQ events outrank periodic
-> work, §5.1) — not yet a per-source IRQ-priority model; per-reaction `priority` + the board's
-> IRQ numbers feed in with P8-E2.
+> **Status (audit E2, implemented):** per-reaction `priority <n>` (0..=5) overrides the
+> trigger-class defaults (timers 1, device events 2) and flows through the sim scheduler and
+> the shared NVIC plan; a compile-time `silicac: sched:` report lists every reaction's
+> trigger/priority/deadline plus the derived IRQ plan — the response-time-analysis groundwork
+> (measured per-segment WCET plugs in next).  **Caveat:** all `every` reactions share the
+> TIMER1 line, which takes the MOST urgent contender's priority — masking correctness holds
+> (criticals raise via BASEPRI_MAX), but a long low-priority timer body can delay a
+> mid-priority event by its own length; the per-priority timer split (TIMER3/4 instances) is
+> the follow-up.  Board-declared IRQ numbers feeding event priorities remain future work
+> (E5-adjacent).
 
 **Scheduler contract (D02).** "Event-driven" is not a specification, so the model fixes the
 following, all statically sized to keep RAM a compile-time constant (§5.3):

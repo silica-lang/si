@@ -1230,7 +1230,7 @@ impl Resolver {
         scope: &Scope,
         vars: &[SirVar],
     ) -> Option<SirReaction> {
-        let (trigger, priority) = match &r.trigger {
+        let (trigger, default_prio) = match &r.trigger {
             Trigger::On(event_ref) => {
                 let t = self.lower_event_trigger(event_ref, scope)?;
                 let prio = match t {
@@ -1241,6 +1241,9 @@ impl Resolver {
             }
             Trigger::Every(dur) => (SirTrigger::EveryNs(dur.to_ns()), 1),
         };
+        // §5.1 (audit E2): an explicit `priority <n>` overrides the
+        // trigger-class default (parser bounds it to 0..=5 already).
+        let priority = r.priority.unwrap_or(default_prio);
         // Audit A14: the BASEPRI encoding carries at most 6 application
         // priority levels (3 NVIC bits, 0xE0 reserved for the TIMER2 tick).
         // Derived priorities are 0..=2 today; this guards the E2 follow-up
