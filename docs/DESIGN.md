@@ -1365,6 +1365,11 @@ checked in §10's foreclosure audit (LLVM, FFI, multicore all remain reachable).
 >   backends — the unmasked check-then-kick was a TOCTOU race across the contenders' ISRs —
 >   with the saved mask restored on every exit. Equal-priority grants tie-break to the
 >   **lowest reaction id** on all three consumers (the sim previously used arrival order).
+>   **Bus IRQ priority (audit A5):** the LLVM backend now programs the bus-completion line's
+>   NVIC IPR byte to the max yielding reaction's ceiling, mirroring C — it was left at the
+>   power-on default 0 (unmaskable by any BASEPRI), so a completion could resume a segment
+>   inside another reaction's critical section; a canary asserts every enabled IRQ line has
+>   an IPR store.
 > - **Time, deadlines, watchdog:** `now()` reads a **TIMER2** uptime counter at 1 µs (CAPTURE channel
 >   + a software wrap high word; SysTick is retired). The same TIMER2 1 ms tick runs the
 >   `within`-deadline and `await` re-check countdowns and serves as the watchdog wake; the idle loop

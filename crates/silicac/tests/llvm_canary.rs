@@ -1484,3 +1484,60 @@ fn metal_sixty_four_bit_frame_temps_are_i64() {
     assert!(ll.contains("@__rf_1_t0 = global i64 0"), "instant frame temp must be i64:\n{}", ll);
     assert_no_c_isms(&ll);
 }
+
+#[test]
+fn metal_every_enabled_irq_line_has_a_priority_store() {
+    // Audit A5: the LLVM backend never programmed the bus-completion IRQ's
+    // NVIC IPR byte — priority 0 is architecturally unmaskable by any BASEPRI,
+    // so a bus completion could resume a yielding segment INSIDE another
+    // reaction's §5.5 critical section (a live divergence from the C backend).
+    // Canary: for every NVIC line the image enables, an IPR byte store exists.
+    let busxfer = SirStmt::BusXfer {
+        device: 0,
+        op: "read_reg".into(),
+        args: vec![SirExpr::U64(0x76), SirExpr::U64(0xFA)],
+        dst: "__bus".into(),
+        propagate: true,
+        fault_codes: vec!["nak".into()],
+        code_dst: None,
+    };
+    let mut m = module(vec![cell("sa", SirType::U32, 0)], vec![]);
+    let mut rx = reaction(vec![busxfer]);
+    rx.id = 1;
+    rx.priority = 1;
+    rx.trigger = SirTrigger::EveryNs(1_000_000_000);
+    rx.yields = true;
+    m.reactions.push(rx);
+    let reg = |name: &str, off: u64| SirReg {
+        name: name.into(),
+        offset: off,
+        width: 32,
+        access: SirRegAccess::Rw,
+        reset: 0,
+    };
+    m.devices.push(SirDevice {
+        id: 0,
+        name: "i2c0".into(),
+        base_addr: Some(0x4000_3000),
+        kind: SirDeviceKind::Generic,
+        regs: vec![reg("CR", 0x0), reg("SR", 0x4), reg("SA", 0x8), reg("RA", 0xC), reg("DR", 0x10)],
+    });
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+
+    // The bus line's IPR byte (0xE000E400 + IRQ8 = 0xE000E408) is programmed.
+    assert!(ll.contains("NVIC IPR bus completion (audit A5)"), "bus IPR store missing:\n{}", ll);
+    assert!(ll.contains("inttoptr i64 3758154760 to ptr"), "bus IPR address (0xE000E408) missing:\n{}", ll);
+
+    // Generic pairing: every ISER enable in the image has a matching IPR store.
+    for (enable, ipr) in [
+        ("NVIC ISER enable TIMER2", "NVIC IPR TIMER2"),
+        ("NVIC ISER enable TIMER1", "NVIC IPR TIMER1"),
+        ("NVIC ISER enable GPIOTE", "NVIC IPR GPIOTE"),
+        ("NVIC ISER enable bus IRQ", "IPR bus completion"),
+    ] {
+        if ll.contains(enable) {
+            assert!(ll.contains(ipr), "enabled line `{enable}` has no IPR store `{ipr}`:\n{}", ll);
+        }
+    }
+    assert_no_c_isms(&ll);
+}
