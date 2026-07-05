@@ -156,6 +156,16 @@ fn run(cfg: &Config) -> Result<(), String> {
         return Ok(());
     }
 
+    // ── 5a″. Metal enforceability gate (§4.5/§5.1, audit A17) ──────────────────
+    // A declared `within` / overflow policy the metal backends cannot deliver
+    // is a compile error here, not a silently-ignored annotation.
+    if cfg.target == Target::MetalNrf52840 {
+        let errs = backend::metal_enforceability(&sir);
+        if !errs.is_empty() {
+            return Err(errs.join("\n"));
+        }
+    }
+
     // ── 5a′. LLVM-IR canary path (§6.3/§12) — a second SIR consumer ────────────
     // Writes textual LLVM IR.  Orthogonal to `--target`: it lowers the SIR
     // subset to `.ll`, proving SIR is target-neutral and the overflow trap is a

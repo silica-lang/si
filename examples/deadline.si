@@ -18,6 +18,7 @@ board demo {
   }
   i2c0 : i2c_controller at 0x4000_3000 { needs { clock = soc.sysclk } }
   env  : bme280 { needs { bus = i2c0 } }
+  wdt0 : wdt at 0x4001_0000 { config { timeout = 100ms } }   // the reset mechanism the deadline rides on (audit A17)
 }
 
 program app {

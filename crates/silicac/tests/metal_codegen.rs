@@ -1070,3 +1070,53 @@ fn host_c_declares_reaction_locals_and_matching_includes() {
     assert!(src.contains("uint32_t x = 0;"), "host reaction-local declared:\n{src}");
     assert!(src.contains("#include <stdio.h>"), "stdio include matches the helper gate:\n{src}");
 }
+
+#[test]
+fn unenforceable_within_and_overflow_policies_are_metal_errors() {
+    // Audit A17 (M3): metal enforced `within` only for yielding reactions
+    // with a declared watchdog, and non-coalesce overflow policies only in
+    // yielding trigger entries — everything else was SILENTLY ignored.  The
+    // metal build now rejects what it cannot deliver (the sim enforces both
+    // exactly, so sim-only programs are unaffected).
+    let sir = compile(
+        r#"
+        board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+        program p { use board b as dev  cell n : u32 = 0  every 100ms within 5ms { n = n + 1 } }
+        "#,
+    );
+    let errs = silicac::backend::metal_enforceability(&sir);
+    assert!(errs.iter().any(|m| m.contains("requires a declared watchdog")), "{errs:?}");
+    assert!(errs.iter().any(|m| m.contains("non-suspending reaction is not enforceable")), "{errs:?}");
+
+    // A non-coalesce policy on a non-suspending reaction is also rejected.
+    let sir2 = compile(
+        r#"
+        board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+        program p { use board b as dev  cell n : u32 = 0  every 100ms on overflow fault { n = n + 1 } }
+        "#,
+    );
+    let errs2 = silicac::backend::metal_enforceability(&sir2);
+    assert!(errs2.iter().any(|m| m.contains("on overflow fault` is not enforceable")), "{errs2:?}");
+
+    // The deliverable shape passes clean: yielding + watchdog + within.
+    let sir3 = compile(
+        r#"
+        board demo {
+          soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+          i2c0 : i2c_controller at 0x4000_3000 { needs { clock = soc.sysclk } }
+          env  : bme280 { needs { bus = i2c0 } }
+          wdt0 : wdt at 0x4001_0000 { config { timeout = 100ms } }
+        }
+        program p {
+          use board demo as b
+          let sensor = b.env
+          cell samples : u32 = 0
+          every 1000ms within 80ms on fault retry(max = 3) {
+            let t = sensor.read_temp()?
+            samples = samples + 1
+          }
+        }
+        "#,
+    );
+    assert!(silicac::backend::metal_enforceability(&sir3).is_empty());
+}

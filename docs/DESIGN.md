@@ -1335,6 +1335,11 @@ system watchdog; windowed/multi-stage watchdogs are deferred-not-foreclosed (§1
 > `within 30ms` read over a ~50ms bus latches the flag; `within 80ms` does not). **Remaining:** it
 > requires a declared watchdog (the reset path); non-yielding reactions are bounded by ISR
 > run-to-completion (no mid-handler check); resolution is the 1 ms TIMER2 tick.
+> **Enforceability is checked, not assumed (audit 2026-07-04 A17):** a metal build now REJECTS a
+> `within` it cannot deliver (no watchdog, or a non-suspending reaction) and a non-coalesce
+> `on overflow` policy on a non-suspending reaction — previously these compiled and were
+> silently ignored on metal while the sim enforced them exactly.  Budgets are measured from
+> dispatch (trigger entry), not event arrival.
 >
 > **Status (Layer-3 drive + policy + latch — audit 2026-07-04 A6).** The three §5.6 promises this
 > section makes are now implemented on both backends. (1) **Layer 3 drives safe:** the HardFault
