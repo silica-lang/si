@@ -623,6 +623,11 @@ pub enum Stmt {
     /// conditional.  Unlike `match` it needs no wildcard arm; an `else if`
     /// chain parses as a nested `If` in the else block.
     If { cond: Expr, then_block: Block, else_block: Option<Block>, span: Span },
+    /// `for <var> in <start>..[=]<end> { … }` (§3.1, audit B2) — a bounded
+    /// loop whose bounds are compile-time constants, so the trip count is
+    /// static (WCET = count × body, stack unaffected).  The body may not
+    /// suspend.
+    For { var: Ident, start: Expr, end: Expr, inclusive: bool, body: Block, span: Span },
     /// `atomic { <stmts> }` — an explicit multi-statement critical section
     /// (§5.5/D03): the whole block runs at the priority ceiling of every cell it
     /// touches, so a group of cell updates is indivisible w.r.t. other reactions.

@@ -820,6 +820,10 @@ impl CBackend {
                     }
                 }
                 SirStmt::If { then, .. } => self.collect_temps_in(then, seen, out),
+                SirStmt::For { var, body, .. } => {
+                    self.add_temp(var, seen, out);
+                    self.collect_temps_in(body, seen, out);
+                }
                 SirStmt::Critical { body, .. } => self.collect_temps_in(body, seen, out),
                 _ => {}
             }
@@ -1140,6 +1144,18 @@ impl CBackend {
     fn emit_stmt(&mut self, stmt: &SirStmt) {
         match stmt {
             SirStmt::Intrinsic(intr) => self.emit_intrinsic(intr),
+            // Audit B2: a statically-bounded loop — the induction var is a
+            // declared reaction temp (collect_reaction_temps walks For).
+            SirStmt::For { var, start, end, body } => {
+                let v = self.var_ref(var);
+                self.line(&format!("for ({v} = {start}U; {v} < {end}U; {v}++) {{"));
+                self.indent += 1;
+                for st in body {
+                    self.emit_stmt(st);
+                }
+                self.indent -= 1;
+                self.line("}");
+            }
             SirStmt::Poll { cond, fault_code, within_ns } => match self.target {
                 Target::MetalNrf52840 => {
                     // Bounded busy-wait (§3.2): spin until `cond` holds; on the
@@ -2806,6 +2822,7 @@ fn collect_fixed_expr(expr: &SirExpr, set: &mut HashSet<FixedCombo>) {
 fn collect_arith_stmts(stmts: &[SirStmt], set: &mut HashSet<(SirArithOp, OverflowMode, u8, bool)>) {
     for s in stmts {
         match s {
+            SirStmt::For { body, .. } => collect_arith_stmts(body, set),
             SirStmt::Assign { value, .. } => collect_arith_expr(value, set),
             SirStmt::RegWrite { writes, .. } => {
                 writes.iter().for_each(|(_, _, _, v)| collect_arith_expr(v, set));
@@ -2867,6 +2884,7 @@ pub fn any_stmt(stmts: &[SirStmt], pred: &dyn Fn(&SirStmt) -> bool) -> bool {
             || match s {
                 SirStmt::Critical { body, .. } => any_stmt(body, pred),
                 SirStmt::If { then, .. } => any_stmt(then, pred),
+                SirStmt::For { body, .. } => any_stmt(body, pred),
                 _ => false,
             }
     })
@@ -2897,6 +2915,7 @@ pub fn module_uses_now(module: &SirModule) -> bool {
 
 fn stmts_have_now(stmts: &[SirStmt]) -> bool {
     stmts.iter().any(|s| match s {
+        SirStmt::For { body, .. } => stmts_have_now(body),
         SirStmt::Assign { value, .. } => expr_has_now(value),
         SirStmt::RegWrite { writes, .. } => writes.iter().any(|(_, _, _, v)| expr_has_now(v)),
         SirStmt::If { cond, then } => expr_has_now(cond) || stmts_have_now(then),
@@ -2942,6 +2961,7 @@ pub fn body_has_poll(stmts: &[SirStmt]) -> bool {
     stmts.iter().any(|s| match s {
         SirStmt::Poll { .. } | SirStmt::Await { .. } => true,
         SirStmt::If { then, .. } => body_has_poll(then),
+        SirStmt::For { body, .. } => body_has_poll(body),
         SirStmt::Critical { body, .. } => body_has_poll(body),
         _ => false,
     })

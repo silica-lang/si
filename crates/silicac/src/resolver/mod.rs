@@ -1248,6 +1248,11 @@ impl Resolver {
                     self.collect_established(e, scope);
                 }
             }
+            Stmt::For { start, end, body, .. } => {
+                self.collect_established_expr(start, scope);
+                self.collect_established_expr(end, scope);
+                self.collect_established(body, scope);
+            }
             Stmt::Atomic(b, _) => self.collect_established(b, scope),
             Stmt::Return(Some(e), _) => self.collect_established_expr(e, scope),
             Stmt::Exit(e, _) => self.collect_established_expr(e, scope),
@@ -1948,6 +1953,77 @@ impl Resolver {
                     arm_states.push(entry_states.clone());
                 }
                 self.device_states = meet_device_states(arm_states, entry_states);
+            }
+            Stmt::For { var, start, end, inclusive, body, span } => {
+                // Audit B2: a statically-bounded loop.  Both bounds must fold
+                // at compile time — the trip count is exact, so WCET is
+                // count × body and the stack bound is unaffected.
+                let env: HashMap<String, ConstVal> = HashMap::new();
+                let fold = |e: &Expr, this: &mut Self, what: &str| -> Option<u64> {
+                    match const_eval(e, &env) {
+                        Some(ConstVal::Int(n)) => Some(n),
+                        _ => {
+                            this.err(
+                                e.span,
+                                format!("a `for` {what} bound must be a compile-time constant (§3.1, audit B2)"),
+                            );
+                            None
+                        }
+                    }
+                };
+                let (Some(s0), Some(mut e0)) = (fold(start, self, "start"), fold(end, self, "end")) else {
+                    return;
+                };
+                if *inclusive {
+                    let Some(next) = e0.checked_add(1) else {
+                        self.err(*span, "`for` inclusive end overflows");
+                        return;
+                    };
+                    e0 = next;
+                }
+                let count = e0.saturating_sub(s0);
+                if count > 65_536 {
+                    self.err(
+                        *span,
+                        format!("`for` trip count {count} exceeds the 65536 bound (a bounded loop must stay WCET-honest; §3.1, audit B2)"),
+                    );
+                    return;
+                }
+                // The induction var: a fresh-scoped u32 local bound to the
+                // user's name inside the body.
+                // Fresh storage for the induction var (audit B2): binding the
+                // user's name to its own slot, so shadowing an outer `i`
+                // neither clobbers it nor leaks the final loop value.
+                let vname = var.name.clone();
+                let storage = self.fresh("for");
+                self.local_types.insert(storage.clone(), SirType::U32);
+                let saved = scope.lookup(&vname).cloned();
+                scope.insert(&vname, Binding::Local(storage.clone(), SirType::U32));
+                // §4.1/D07: with a static trip count ≥ 1 the body runs
+                // unconditionally, so its typestate facts stand; a zero-trip
+                // loop's body never runs — restore the entry facts after
+                // type-checking it (audit B2).
+                let entry_states = self.device_states.clone();
+                let lowered = self.lower_block(body, scope, vars);
+                if count == 0 {
+                    self.device_states = entry_states;
+                }
+                if let Some(b) = saved {
+                    scope.insert(&vname, b);
+                } else {
+                    scope.bindings.remove(&vname);
+                }
+                // A loop body may not suspend: segmentation splits at TOP-LEVEL
+                // suspension points only, so a yield inside a loop has no
+                // resumable frame shape (§5.2).
+                if body_yields(&lowered) || lowered.iter().any(|s| matches!(s, SirStmt::Await { .. })) {
+                    self.err(*span, "a `for` body may not suspend (bus op / `await`) — loops are straight-line bounded (§5.2, audit B2)");
+                    return;
+                }
+                if count == 0 {
+                    return; // statically empty — body type-checked above, no code
+                }
+                out.push(SirStmt::For { var: storage, start: s0, end: e0, body: lowered });
             }
             Stmt::Become(state, span) => {
                 // §4.1/D07 — a typestate transition on the device whose op body
