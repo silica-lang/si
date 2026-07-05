@@ -824,8 +824,11 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       builders; rustc-style caret renderer + dependency-free escaped JSON
       (--error-format json); all three stages share the renderers; lex errors get
       line:col; SIL-005/SIL-003 codes seeded + help on undefined-variable. +5 tests.
-- [ ] D2 Parser recovery: accumulate diagnostics, sync to `;`/`}`/item keywords (seed:
-      dead `skip_balanced_braces`, `parser.rs:922`); multi-error integration tests.
+- [x] D2 Parser recovery — PR #139. parse_recovering accumulates every diagnostic,
+      syncing to the next top-level item keyword at depth 0 with guaranteed
+      progress; parse() stays first-error (compat); main renders ALL errors via
+      the D1 renderers. +4 tests (incl. trailing-good-program survival +
+      pathological termination).
 - [ ] D3 Typed-AST pass (M6): annotate every expr once; unify `value_type`/
       `expr_sirtype`; kill the `Flexible` escape valve, lhs-only BinOp typing, and
       mutable `arith_*` resolver state.
