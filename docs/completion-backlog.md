@@ -672,9 +672,10 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       at file end. NEW tests/adversarial.rs (8 regressions incl. the 3 verified panic
       repros + 50k-paren/not crashes) + fuzz/fuzz_targets/frontend.rs (cargo-fuzz over
       lex→parse→resolve). Front-end only; no Renode delta.
-- [ ] A10 Range-check hardware-facing literals (H10): `bit[264]`, `pin(261)`, irq,
-      retry max, alt_fn — spanned errors instead of silent `as u8` (`parser.rs:727`,
-      `mod.rs:843`).
+- [x] A10 Range-check hardware-facing literals (H10) — PR #115. expect_int_lit_max:
+      bit/field ≤ 63, IRQ ≤ 495, alt_fn ≤ 15, retry/inject u32, fixed<I,F> each ≤ 63 +
+      I+F ∈ 1..=64; resolver bounds pin indices by port register width. +5 adversarial
+      regressions (both verified repros: bit[264]→bit8, pin(261)→bit5). Front-end only.
 - [ ] A11 Signed correctness (H10/M6): prefix `-` folded into literals; signed
       lower-bound range checks (`typeck.rs:296`); signed comparisons threaded to sim
       (`sim/mod.rs:1158`) + LLVM predicates (`llvm.rs:2927`) or resolver-rejected; sim
