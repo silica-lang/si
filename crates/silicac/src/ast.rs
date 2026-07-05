@@ -81,6 +81,8 @@ pub struct Module {
 
 #[derive(Debug, Clone)]
 pub enum Item {
+    /// `const NAME [: type] = <const-expr>` (§4.7, audit B3).
+    Const(ConstDecl),
     Program(ProgramDef),
     Device(DeviceDef),
     Board(BoardDef),
@@ -131,6 +133,18 @@ pub struct ProgramDef {
 pub enum SafePolicy {
     Hold,
     Reset,
+}
+
+/// `const NAME [: type] = <const-expr>` (§4.7, audit B3) — a named
+/// compile-time constant: integer / bool / duration / fixed-point decimal.
+/// Folds at resolve time; usable in expressions, `for` bounds, and
+/// config/`where` evaluation.  Top-level (module) scope.
+#[derive(Debug, Clone)]
+pub struct ConstDecl {
+    pub name: Ident,
+    pub ty: Option<TypeExpr>,
+    pub init: Expr,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]

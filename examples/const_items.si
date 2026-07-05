@@ -1,0 +1,35 @@
+// `const` items (§4.7, audit 2026-07-04 B3) — named compile-time constants.
+// Int / bool / duration / fixed-point decimal; folded at resolve time, they
+// read like the literal they name (a decimal const scales at its use site).
+// The std bme280 now names its calibration constants with these.
+//
+//   silicac --sim examples/const_items.si
+
+const TICKS_PER_REV = 20
+const REV_TARGET    = 3
+const GAIN          = 0.5           // a fixed-point decimal constant
+
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+}
+
+program app {
+  use board demo as b
+
+  cell ticks : u32 = 0
+  cell revs  : u32 = 0
+  cell level : fixed<16,16> = 4.0
+
+  every 10ms {
+    ticks = ticks + 1
+    if ticks == TICKS_PER_REV {
+      ticks = 0
+      revs = revs + 1
+      level = level * GAIN          // halve each revolution
+    }
+  }
+}
+
+sim app_sim for app {
+  run until 650ms    // 64 ticks → revs = 3 (= REV_TARGET), level = 0.5
+}

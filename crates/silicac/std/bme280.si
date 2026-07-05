@@ -5,6 +5,14 @@
 // underneath (§3.5).  The `REG_*` addresses are the sensor's *remote* registers
 // passed over the wire, not local MMIO.
 
+// §4.7 (audit B3): the sensor's constants are NAMED, not inline magic —
+// exactly what the audit flagged as unwritable before `const` existed.
+// (Top-level scope; the BME280_ prefix stands in for modules until P8-E1.)
+const BME280_ADDR     = 0x76        // 7-bit I²C address (SDO low)
+const BME280_REG_TEMP = 0xFA        // temperature ADC word (temp_msb)
+const BME280_T0       = 21216.0     // calibration offset (counts at 0 °C)
+const BME280_SPAN     = 80.0        // counts per °C
+
 device bme280 {
   needs {
     bus : i2c
@@ -14,7 +22,7 @@ device bme280 {
     // One yielding bus read of the raw temperature ADC word; `?` propagates a
     // bus fault (NAK/timeout) to the reaction's disposition (§4.4).
     op read_temp() -> u32 or fault{nak, timeout, arblost} yields {
-      return bus.read_reg(0x76, 0xFA)?
+      return bus.read_reg(BME280_ADDR, BME280_REG_TEMP)?
     }
 
     // Compensated temperature in °C (audit #35 P0-3d): the datasheet turns the
@@ -23,10 +31,10 @@ device bme280 {
     // arithmetic over the bus result: a linear calibration `(adc - T0) / span`
     // (the BME280's full t_fine polynomial is the same shape with more terms).
     op read_temp_c() -> fixed<16,16> or fault{nak, timeout, arblost} yields {
-      let raw = bus.read_reg(0x76, 0xFA)?
+      let raw = bus.read_reg(BME280_ADDR, BME280_REG_TEMP)?
       let adc = raw as fixed<16,16>
-      let centered = adc - 21216.0       // remove the calibration offset T0
-      return centered / 80.0             // counts-per-°C span → degrees Celsius
+      let centered = adc - BME280_T0     // remove the calibration offset
+      return centered / BME280_SPAN      // counts-per-°C span → degrees Celsius
     }
   }
 }
