@@ -17,14 +17,33 @@ pub type ParseError = Diag;
 
 // ─── Parser state ─────────────────────────────────────────────────────────────
 
+/// Audit A9: expression-nesting bound — deep recursion (`((((…`, `not not …`)
+/// must be a clean diagnostic, not a stack overflow.
+const MAX_EXPR_DEPTH: usize = 256;
+
 struct Parser {
     tokens: Vec<Spanned<Token>>,
     pos: usize,
+    /// Audit A9: current expression-recursion depth (see `enter_depth`).
+    depth: usize,
 }
 
 impl Parser {
     fn new(tokens: Vec<Spanned<Token>>) -> Self {
-        Parser { tokens, pos: 0 }
+        Parser { tokens, pos: 0, depth: 0 }
+    }
+
+    /// Audit A9: bound recursive descent.  Call on entry to each recursive
+    /// expression production; pair with `self.depth -= 1` on exit.
+    fn enter_depth(&mut self) -> Result<(), ParseError> {
+        self.depth += 1;
+        if self.depth > MAX_EXPR_DEPTH {
+            return Err(ParseError {
+                span: self.current_span(),
+                msg: format!("expression nesting exceeds {MAX_EXPR_DEPTH} levels"),
+            });
+        }
+        Ok(())
     }
 
     // ── Primitives ──────────────────────────────────────────────────────────
@@ -38,10 +57,17 @@ impl Parser {
     }
 
     fn current_span(&self) -> Span {
+        // Audit A9: at EOF, anchor to the end of the last token so an
+        // "unexpected EOF" error points at the end of the file, not 1:1.
         self.tokens
             .get(self.pos)
             .map(|s| Span::new(s.start, s.end))
-            .unwrap_or_default()
+            .unwrap_or_else(|| {
+                self.tokens
+                    .last()
+                    .map(|s| Span::new(s.end, s.end))
+                    .unwrap_or_default()
+            })
     }
 
     fn prev_span(&self) -> Span {
@@ -1641,6 +1667,13 @@ impl Parser {
     // ── Expressions (Pratt-style precedence) ────────────────────────────────
 
     fn parse_expr(&mut self) -> Result<Expr, ParseError> {
+        self.enter_depth()?;
+        let r = self.parse_expr_inner();
+        self.depth -= 1;
+        r
+    }
+
+    fn parse_expr_inner(&mut self) -> Result<Expr, ParseError> {
         self.parse_assign()
     }
 
@@ -1765,6 +1798,13 @@ impl Parser {
     }
 
     fn parse_unary(&mut self) -> Result<Expr, ParseError> {
+        self.enter_depth()?;
+        let r = self.parse_unary_inner();
+        self.depth -= 1;
+        r
+    }
+
+    fn parse_unary_inner(&mut self) -> Result<Expr, ParseError> {
         let start = self.current_span().start;
         if self.peek() == Some(&Token::KwNot) {
             self.advance();
