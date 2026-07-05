@@ -2,6 +2,9 @@ pub mod c;
 pub mod llvm;
 pub mod stackinfo;
 
+use crate::sir::{SirModule, SirStmt};
+use crate::backend::c::module_uses_now;
+
 /// Which target a backend lowering is for.  Both targets are *consumers* of the
 /// same SIR (§6.1); only the printer differs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +95,121 @@ mod tests {
 ///    executes in zero scheduler-visible time and coalesces by construction
 ///    (§5.1/D02; the sim's zero-time boundary is documented in §7.1).
 /// The host simulator enforces both exactly, so this check is metal-only.
+// ─── The shared METAL PLAN (audit 2026-07-04 C6) ────────────────────────────
+// The c.rs and llvm.rs printers must stay independent (that is the point of a
+// canary backend), but the DECISIONS — which IRQs exist, their priorities,
+// when the TIMER2 tick is needed, where suspension segments split — must be
+// made ONCE.  H3 (LLVM's unprogrammed bus IPR) and the LLVM tick condition
+// missing the `within`-deadline term (found while building this) are exactly
+// the divergence class this kills: both printers now consume these functions.
+
+/// nRF52840 IRQ lines the generated firmware uses (one place, both backends).
+pub const GPIOTE_IRQN: u8 = 6;
+pub const BUS_IRQN: u8 = 8;
+pub const TIMER1_IRQN: u8 = 9;
+pub const TICK_IRQN: u8 = 10;
+
+/// Map an abstract reaction priority to the hardware BASEPRI/NVIC byte (§5.5):
+/// 3 NVIC priority bits at the top of the byte, level starting at 1 so a
+/// ceiling is never 0.  Audit A14: clamped to 7 levels (the resolver caps
+/// priorities at 5; 0xE0 stays the TIMER2 tick's).
+pub fn basepri_byte(prio: u8, max_priority: u8) -> u8 {
+    let level = (max_priority.saturating_sub(prio) + 1).min(7);
+    level << 5
+}
+
+/// Whether the 1 ms TIMER2 system tick must run (§4.5/P6-6): now(), `within`
+/// deadlines, suspended-await re-checks, time-based poll/await budgets (A18),
+/// and the watchdog wake cadence all depend on it.
+pub fn module_needs_tick(module: &SirModule) -> bool {
+    module_uses_now(module)
+        || module.reactions.iter().any(|r| r.deadline_ns.is_some())
+        || module.watchdog_device.is_some()
+        || module.reactions.iter().any(|r| {
+            crate::backend::c::body_has_poll(&r.body) || crate::backend::c::body_has_await(&r.body)
+        })
+}
+
+/// One NVIC line's plan: priority byte + whether boot enables it (the bus IRQ
+/// is enabled per-transaction instead).
+pub struct IrqPlan {
+    pub irqn: u8,
+    pub ipr: u8,
+    pub enable_at_boot: bool,
+    pub what: &'static str,
+}
+
+/// The complete NVIC plan for a module, in emission order.
+pub fn irq_plan(module: &SirModule) -> Vec<IrqPlan> {
+    let max_priority = module.reactions.iter().map(|r| r.priority).max().unwrap_or(0);
+    let mut plan = Vec::new();
+    if module_needs_tick(module) {
+        // The tick touches no cells: lowest urgency, fixed 0xE0.
+        plan.push(IrqPlan { irqn: TICK_IRQN, ipr: 0xE0, enable_at_boot: true, what: "TIMER2 tick" });
+    }
+    let timer_prio = module
+        .reactions
+        .iter()
+        .filter(|r| matches!(r.trigger, crate::sir::SirTrigger::EveryNs(_)))
+        .map(|r| r.priority)
+        .max();
+    if let Some(p) = timer_prio {
+        plan.push(IrqPlan {
+            irqn: TIMER1_IRQN,
+            ipr: basepri_byte(p, max_priority),
+            enable_at_boot: true,
+            what: "TIMER1 every",
+        });
+    }
+    // GPIOTE is ONE shared line: its priority is the most urgent contender
+    // (audit A14 — per-event last-write-wins silently demoted the line).
+    let event_prio = module
+        .reactions
+        .iter()
+        .filter(|r| matches!(r.trigger, crate::sir::SirTrigger::Event(_)))
+        .map(|r| r.priority)
+        .max();
+    if let Some(p) = event_prio {
+        plan.push(IrqPlan {
+            irqn: GPIOTE_IRQN,
+            ipr: basepri_byte(p, max_priority),
+            enable_at_boot: true,
+            what: "GPIOTE events",
+        });
+    }
+    // Bus completion resumes the owner at its own level (§5.5); the line is
+    // enabled per-transaction, never at boot.
+    if module.reactions.iter().any(|r| r.yields) {
+        let p = module.reactions.iter().filter(|r| r.yields).map(|r| r.priority).max().unwrap_or(max_priority);
+        plan.push(IrqPlan {
+            irqn: BUS_IRQN,
+            ipr: basepri_byte(p, max_priority),
+            enable_at_boot: false,
+            what: "bus completion",
+        });
+    }
+    plan
+}
+
+/// Segment a reaction body at each top-level suspend point — a `BusXfer`
+/// (resumed by the bus IRQ) or an `await` (resumed by the TIMER2 tick, P6-5).
+/// Both are hoisted to the top level by the resolver; a critical cannot span
+/// one.  Returns `(leading statements, the suspension)` pairs; the final
+/// segment has no suspension.
+pub fn split_segments(body: &[SirStmt]) -> Vec<(Vec<&SirStmt>, Option<&SirStmt>)> {
+    let mut segs: Vec<(Vec<&SirStmt>, Option<&SirStmt>)> = Vec::new();
+    let mut cur: Vec<&SirStmt> = Vec::new();
+    for stmt in body {
+        if matches!(stmt, SirStmt::BusXfer { .. } | SirStmt::Await { .. }) {
+            segs.push((std::mem::take(&mut cur), Some(stmt)));
+        } else {
+            cur.push(stmt);
+        }
+    }
+    segs.push((cur, None));
+    segs
+}
+
 /// §5.6 (audit C4): the watchdog feed/start protocol, derived from the device's
 /// declared register NAMES.  Two supported maps:
 ///   * nRF52 (std/nrf_wdt.si): RR0/CRV/START(+RREN) — feed = RR0 <= 0x6E524635;

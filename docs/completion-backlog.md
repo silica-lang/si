@@ -802,8 +802,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       discrimination (hand-built unprotected RMW diverges — the A3/A13 net).
       Boundary documented in DESIGN §7.1 + book simulator page (zero-time,
       single-check poll, real-controller awaits Renode-only).
-- [ ] C6 Shared "metal plan" (M2): extract vector table, {IRQ→IPR, ISER}, segment
-      boundaries, claim conditions as data both printers consume.
+- [x] C6 Shared metal plan — PR #136. backend::irq_plan (NVIC set + IPR bytes),
+      basepri_byte, module_needs_tick, split_segments (was verbatim-duplicated) +
+      C4's wdt_protocol — decisions once, printers independent. FOUND LIVE: LLVM's
+      tick condition missed the within-deadline term (deadline-only programs got
+      no TIMER2 tick on llvm) — fixed + pinned. +2 tests (cross-backend IPR-byte
+      agreement extracted from both emissions); metal_vs_sim C+llvm re-PASS.
 - [ ] C7 Drift-register sweep: walk audit Part 7 line by line; everything not already
       fixed gets a doc fix or an implementation, each noted.
 

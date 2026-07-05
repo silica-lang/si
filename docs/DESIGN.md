@@ -208,6 +208,15 @@ throughout the document; every snippet is meant to parse under it.
 > Renode's own `Timers.NRF52840_Watchdog` on both backends — a wedged bus stops the idle
 > feeds and the REAL watchdog resets the machine (canary-seeded detection); MockWatchdog is
 > retired from this path.
+>
+> **C6 — the shared metal plan is implemented**: the metal DECISIONS — IRQ set + NVIC priority
+> bytes (`backend::irq_plan`), the BASEPRI byte mapping, the TIMER2-tick condition
+> (`module_needs_tick`), segment splitting (`split_segments`), and the C4 watchdog protocol —
+> live once in `backend/mod.rs`; the two printers stay independent but consume the same data.
+> `tests/metal_plan.rs` extracts the actual IPR bytes from BOTH emissions and asserts they match
+> the plan.  Building this surfaced a live H3-class divergence: the LLVM tick condition was
+> missing the `within`-deadline term (a deadline-only program got no TIMER2 tick on the LLVM
+> backend) — fixed by the shared condition and pinned by a test.
 > `examples/pure_fn.si`, `examples/arrays.si`, `examples/bus_block_nrf52840.si` + tests.
 > `examples/if_else.si`, `examples/for_loop.si`, `examples/const_items.si` + matching tests.
 
