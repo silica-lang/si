@@ -1,0 +1,34 @@
+// `for <var> in <start>..[=]<end>` (§3.1, audit 2026-07-04 B2) — the bounded
+// loop.  Both bounds are compile-time constants, so the trip count is static:
+// WCET is count × body, the stack bound is unaffected, and the body may not
+// suspend.  With B1's `if`, real driver bodies (CRC over a buffer, init
+// sequences) become writable.
+//
+//   silicac --sim examples/for_loop.si
+
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+}
+
+program app {
+  use board demo as b
+
+  cell sum    : u32 = 0
+  cell evens  : u32 = 0
+
+  every 100ms {
+    for i in 0..5 {          // 0+1+2+3+4
+      sum = sum + i
+      if i == 2 {
+        evens = evens + 1
+      }
+    }
+    for j in 1..=3 {         // inclusive: 1+2+3
+      sum = sum + j
+    }
+  }
+}
+
+sim app_sim for app {
+  run until 150ms            // one tick → sum = 16, evens = 1
+}

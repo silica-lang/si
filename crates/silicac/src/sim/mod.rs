@@ -905,6 +905,19 @@ impl<'m> Sim<'m> {
 
     fn eval_stmt(&mut self, stmt: &SirStmt, frame: &mut HashMap<String, u64>) {
         match stmt {
+            // Audit B2: a statically-bounded loop — the induction var is an
+            // activation local.
+            SirStmt::For { var, start, end, body } => {
+                for i in *start..*end {
+                    frame.insert(var.clone(), i);
+                    for st in body {
+                        self.eval_stmt(st, frame);
+                        if self.stop {
+                            return;
+                        }
+                    }
+                }
+            }
             SirStmt::Intrinsic(intr) => self.eval_intrinsic(intr, frame),
             SirStmt::Assign { target, value } => {
                 let v = self.eval_expr(value, frame);

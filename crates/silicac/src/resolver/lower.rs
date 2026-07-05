@@ -107,6 +107,7 @@ pub(super) fn stmts_reg_store(stmts: &[SirStmt], d: usize) -> (bool, bool) {
 
 pub(super) fn stmt_reg_store(stmt: &SirStmt, d: usize) -> (bool, bool) {
     match stmt {
+        SirStmt::For { body, .. } => stmts_reg_store(body, d),
         SirStmt::Assign { target: SirPlace::Reg { device, access, .. }, .. } if *device == d => {
             (true, matches!(access, SirRegAccess::Rw))
         }
@@ -125,6 +126,7 @@ pub(super) fn stmts_touch_cell(stmts: &[SirStmt], cell: &str) -> bool {
 
 pub(super) fn stmt_touches_cell(stmt: &SirStmt, cell: &str) -> bool {
     match stmt {
+        SirStmt::For { body, .. } => stmts_touch_cell(body, cell),
         SirStmt::Assign { target, value } => {
             place_touches_cell(target, cell) || expr_touches_cell(value, cell)
         }
@@ -208,6 +210,7 @@ pub(super) fn body_yields(stmts: &[SirStmt]) -> bool {
         SirStmt::BusXfer { .. } => true,
         SirStmt::Critical { body, .. } => body_yields(body),
         SirStmt::If { then, .. } => body_yields(then),
+        SirStmt::For { body, .. } => body_yields(body),
         _ => false,
     })
 }

@@ -1174,6 +1174,10 @@ impl LlvmBackend {
                     }
                 }
                 SirStmt::If { then, .. } => self.collect_frame_temps_in(then, seen, out),
+                SirStmt::For { var, body, .. } => {
+                    add(var, seen, out);
+                    self.collect_frame_temps_in(body, seen, out);
+                }
                 SirStmt::Critical { body, .. } => self.collect_frame_temps_in(body, seen, out),
                 _ => {}
             }
@@ -2158,6 +2162,13 @@ impl LlvmBackend {
                 // Recurse into nested bodies so a `let`/pop inside an `if`/critical
                 // still gets an alloca (mirrors the C reaction-temp collection).
                 SirStmt::If { then, .. } => self.collect_locals(then),
+                SirStmt::For { var, body, .. } => {
+                    if !self.vars.contains_key(var) {
+                        self.vars.insert(var.clone(), (32, false, false));
+                        self.allocas.push_str(&format!("  %{}.addr = alloca i32\n", var));
+                    }
+                    self.collect_locals(body);
+                }
                 SirStmt::Critical { body, .. } => self.collect_locals(body),
                 _ => {}
             }
@@ -2242,6 +2253,39 @@ impl LlvmBackend {
                 self.terminated = false;
             }
             SirStmt::Intrinsic(intr) => self.emit_intrinsic(intr),
+            // Audit B2: a statically-bounded loop over an alloca'd induction
+            // variable — head/body/inc blocks with a constant trip bound.
+            SirStmt::For { var, start, end, body } => {
+                let vp = self.var_ptr(var, self.vars.get(var).map(|v| v.2).unwrap_or(false));
+                self.inst(&format!("store i32 {}, ptr {}", start, vp));
+                let head = self.fresh_label("forhead");
+                let bodyl = self.fresh_label("forbody");
+                let done = self.fresh_label("fordone");
+                self.inst(&format!("br label %{}", head));
+                self.label(&head);
+                let cur = self.fresh();
+                self.inst(&format!("{} = load i32, ptr {}", cur, vp));
+                let lt = self.fresh();
+                self.inst(&format!("{} = icmp ult i32 {}, {}", lt, cur, end));
+                self.inst(&format!("br i1 {}, label %{}, label %{}", lt, bodyl, done));
+                self.label(&bodyl);
+                for st in body {
+                    if self.terminated {
+                        break;
+                    }
+                    self.emit_stmt(st);
+                }
+                if !self.terminated {
+                    let cur2 = self.fresh();
+                    self.inst(&format!("{} = load i32, ptr {}", cur2, vp));
+                    let nxt = self.fresh();
+                    self.inst(&format!("{} = add i32 {}, 1", nxt, cur2));
+                    self.inst(&format!("store i32 {}, ptr {}", nxt, vp));
+                    self.inst(&format!("br label %{}", head));
+                }
+                self.label(&done);
+                self.terminated = false;
+            }
             // Priority-ceiling critical section (§5.5).  On metal (P4-2): raise
             // BASEPRI to the ceiling so no cell-sharing reaction can preempt the
             // access, then restore.  On host it is a single thread — inline.
@@ -3638,6 +3682,7 @@ fn is_cmp(op: SirBinOp) -> bool {
 
 fn stmt_kind(s: &SirStmt) -> &'static str {
     match s {
+        SirStmt::For { .. } => "For",
         SirStmt::Intrinsic(_) => "Intrinsic",
         SirStmt::Assign { .. } => "Assign",
         SirStmt::RegWrite { .. } => "RegWrite",

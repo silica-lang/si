@@ -1546,6 +1546,39 @@ impl Parser {
                 Ok(Stmt::Atomic(block, Span::new(start, self.prev_span().end)))
             }
             Some(Token::KwIf) => self.parse_if(start),
+            Some(Token::KwFor) => {
+                // `for <var> in <start>..[=]<end> { … }` (audit B2).
+                self.advance();
+                let var = self.eat_ident()?;
+                self.eat(&Token::KwIn)?;
+                let range_start = self.parse_or()?;
+                let inclusive = match self.peek() {
+                    Some(Token::DotDotEq) => {
+                        self.advance();
+                        true
+                    }
+                    Some(Token::DotDot) => {
+                        self.advance();
+                        false
+                    }
+                    other => {
+                        return Err(ParseError {
+                            span: self.current_span(),
+                            msg: format!("expected `..` or `..=` in a `for` range, got {:?}", other),
+                        })
+                    }
+                };
+                let range_end = self.parse_or()?;
+                let body = self.parse_block()?;
+                Ok(Stmt::For {
+                    var,
+                    start: range_start,
+                    end: range_end,
+                    inclusive,
+                    body,
+                    span: Span::new(start, self.prev_span().end),
+                })
+            }
             Some(Token::KwPoll) => {
                 self.advance();
                 // `cond` is parsed below assignment precedence so the trailing

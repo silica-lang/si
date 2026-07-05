@@ -299,6 +299,10 @@ pub enum SirStmt {
     /// `pool.set(h, v)` (§5.3, P7-5b): write `value` into allocated slot `handle`
     /// (a defined no-op if the handle is out of range or not allocated).
     PoolSet { pool: String, handle: SirExpr, value: SirExpr },
+    /// `for <var> in <start>..<end>` (audit B2): a statically-bounded loop —
+    /// both bounds are folded constants, so the trip count is exact.  The
+    /// body may not suspend (enforced by the resolver).
+    For { var: String, start: u64, end: u64, body: Vec<SirStmt> },
     /// `if <cond> { <then> }` — no else for now.
     If { cond: SirExpr, then: Vec<SirStmt> },
     /// `exit(code)` — terminate the process (host only).
