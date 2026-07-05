@@ -1645,6 +1645,25 @@ keyed to each op's declared fault codes (§4.4, D14). Nondeterminism (jitter, ra
 exploration) is available but **opt-in and seeded**, so a failing run is always replayable — which is
 what makes the sim usable as CI and as the agent's debug loop rather than a flaky approximation.
 
+> **The fidelity boundary (audit 2026-07-04 C5) — what the sim does NOT model.**  The default sim
+> is **zero-time and non-preemptive**: a reaction body executes atomically at one virtual instant,
+> so a higher-priority reaction "arriving during" a body runs *after* it — on metal it would
+> preempt mid-body.  Consequences: (1) races that the §5.5 auto-criticals exist to prevent are
+> invisible to the default sim — parity gates prove *outcomes*, not interleavings; (2) `poll`
+> checks its condition once per activation rather than spinning in virtual time; (3) real
+> controllers written against actual peripheral maps (e.g. `std/nrf_twi.si`) have **no host
+> peripheral model** — their `await`s time out in sim and validation is Renode-only (the abstract
+> `i2c_controller` remains the sim-modelled bus).
+>
+> **The seeded interleaving mode** (`--sim --interleave <seed>`, `sim::run_seeded`) narrows (1):
+> same-instant pops are seed-permuted (arrival jitter) and a same-instant **strictly-higher-
+> priority** tick/event may preempt a running body at top-level statement boundaries — never
+> inside a `critical{}`, which is one statement and atomic by construction.  For a well-formed
+> program every seed must produce the same outcome (the auto-criticals guarantee it);
+> `tests/interleave.rs` pins both directions — seed-invariance for a protected program, and a
+> hand-built unprotected SIR module where seeds DO expose the lost update (proving the mode
+> explores real races).
+
 ### 7.2 Graph-aware debug info
 
 The debugging goal: debug info carries the **reactive graph + device state**, so an

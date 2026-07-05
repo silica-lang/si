@@ -91,6 +91,18 @@ pub struct SimResult {
 }
 
 impl SimResult {
+    /// The final value written to a named cell, if any (audit C5: used by the
+    /// interleaving-exploration assertions).
+    pub fn final_cell(&self, _module: &SirModule, name: &str) -> Option<u64> {
+        self.trace
+            .iter()
+            .rev()
+            .find_map(|r| match &r.kind {
+                TraceKind::CellWrite { name: n, value } if n == name => Some(*value),
+                _ => None,
+            })
+    }
+
     /// Render the trace deterministically as text (used by `--sim` and by the
     /// determinism test).  Device ids are resolved to names via `module`.
     pub fn render(&self, module: &SirModule) -> String {
@@ -310,6 +322,15 @@ struct Sim<'m> {
     /// Event queue + deterministic tie-break counter.
     queue: Vec<QItem>,
     seq: u64,
+    /// §7.1 (audit C5): seeded interleaving-exploration mode.  `Some(seed)`
+    /// permits same-instant HIGHER-priority work to preempt a running reaction
+    /// at top-level statement boundaries (never inside a `critical{}`, which is
+    /// one statement) — modelling the metal preemption the zero-time sim
+    /// otherwise serializes.  Any seed must produce the same outcomes for a
+    /// well-formed program (the resolver's auto-criticals guarantee it); a
+    /// divergence across seeds is a lost-protection bug.
+    interleave: Option<u64>,
+    rng: u64,
     trace: Vec<TraceRecord>,
     stdout: String,
     stop: bool,
@@ -324,6 +345,11 @@ struct Sim<'m> {
 
 /// Run the program in `module` under the deterministic host simulator.
 pub fn run(module: &SirModule) -> SimResult {
+    run_seeded(module, None)
+}
+
+/// §7.1 (audit C5): run with the seeded interleaving-exploration mode.
+pub fn run_seeded(module: &SirModule, interleave: Option<u64>) -> SimResult {
     // Module-level vars (cells + program-level lets) are global/shared; all other
     // names are per-activation locals (the frame).
     let cell_names = module.vars.iter().map(|v| v.name.clone()).collect();
@@ -347,6 +373,8 @@ pub fn run(module: &SirModule) -> SimResult {
         wdt_gen: 0,
         queue: Vec::new(),
         seq: 0,
+        interleave,
+        rng: interleave.unwrap_or(0) | 1,
         trace: Vec::new(),
         stdout: String::new(),
         stop: false,
@@ -451,7 +479,11 @@ impl<'m> Sim<'m> {
 
         // Discrete-event loop: advance virtual time to each event in turn.
         while !self.stop {
-            let next = match pop_min(&mut self.queue) {
+            let next = match if self.interleave.is_some() {
+                pop_seeded(&mut self.queue, &mut self.rng)
+            } else {
+                pop_min(&mut self.queue)
+            } {
                 Some(item) => item,
                 None => break,
             };
@@ -636,6 +668,60 @@ impl<'m> Sim<'m> {
         self.run_activation(act);
     }
 
+    /// §7.1 (audit C5): with interleaving enabled, service same-instant
+    /// STRICTLY-higher-priority timer/event work at a preemption boundary —
+    /// the metal machine would take that interrupt mid-body; the zero-time
+    /// sim otherwise defers it to after this reaction completes.  Seeded, so
+    /// every exploration is reproducible.
+    fn maybe_preempt(&mut self, cur_priority: u8) {
+        if self.interleave.is_none() {
+            return;
+        }
+        loop {
+            // xorshift64: the coin for "does this candidate preempt here?".
+            self.rng ^= self.rng << 13;
+            self.rng ^= self.rng >> 7;
+            self.rng ^= self.rng << 17;
+            let take = (self.rng >> 32) & 1 == 1;
+            let idx = self.queue.iter().position(|q| {
+                q.at_ns == self.now
+                    && q.priority > cur_priority
+                    && matches!(q.payload, Payload::TimerTick { .. } | Payload::Inject { .. })
+            });
+            let Some(i) = idx else { return };
+            if !take {
+                return;
+            }
+            let item = self.queue.swap_remove(i);
+            match item.payload {
+                Payload::TimerTick { reaction, period_ns } => {
+                    self.fire(reaction);
+                    let seq = self.next_seq();
+                    self.queue.push(QItem {
+                        at_ns: item.at_ns + period_ns,
+                        priority: item.priority,
+                        seq,
+                        payload: Payload::TimerTick { reaction, period_ns },
+                    });
+                }
+                Payload::Inject { event } => {
+                    let bound: Vec<usize> = self
+                        .module
+                        .reactions
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, r)| matches!(r.trigger, SirTrigger::Event(e) if e == event))
+                        .map(|(j, _)| j)
+                        .collect();
+                    for j in bound {
+                        self.fire(j);
+                    }
+                }
+                _ => unreachable!("filtered above"),
+            }
+        }
+    }
+
     /// Run an activation from its `pc` over the reaction's top-level body until
     /// it suspends on a `BusXfer` (§5.2) or completes.
     fn run_activation(&mut self, mut act: Activation) {
@@ -644,6 +730,13 @@ impl<'m> Sim<'m> {
         while act.pc < body.len() {
             if self.stop {
                 return;
+            }
+            // §7.1 (audit C5): interleaving exploration — at a top-level
+            // statement boundary (never inside a `critical{}`: that is one
+            // statement, atomic by construction), same-instant higher-priority
+            // work may preempt, as it would on metal.
+            if act.pc > 0 {
+                self.maybe_preempt(module.reactions[act.reaction].priority);
             }
             match &body[act.pc] {
                 SirStmt::BusXfer { device, op, args, dst, propagate, code_dst, fault_codes, block_rx } => {
@@ -1487,6 +1580,24 @@ impl<'m> Sim<'m> {
 
 /// Remove and return the earliest-deadline item, breaking ties by higher
 /// priority then lower seq — the §5.1/D19 deterministic order.
+/// §7.1 (audit C5): interleave-mode pop — among the items at the MINIMAL
+/// timestamp, pick a seeded-random one.  This models arrival jitter around an
+/// instant (on metal, "simultaneous" events arrive in some real order and a
+/// lower-priority handler may already be mid-body when the higher one fires —
+/// which `maybe_preempt` then delivers at a statement boundary).
+fn pop_seeded(queue: &mut Vec<QItem>, rng: &mut u64) -> Option<QItem> {
+    if queue.is_empty() {
+        return None;
+    }
+    let tmin = queue.iter().map(|q| q.at_ns).min().unwrap();
+    let idxs: Vec<usize> = (0..queue.len()).filter(|&i| queue[i].at_ns == tmin).collect();
+    *rng ^= *rng << 13;
+    *rng ^= *rng >> 7;
+    *rng ^= *rng << 17;
+    let pick = idxs[((*rng >> 33) as usize) % idxs.len()];
+    Some(queue.swap_remove(pick))
+}
+
 fn pop_min(queue: &mut Vec<QItem>) -> Option<QItem> {
     if queue.is_empty() {
         return None;
