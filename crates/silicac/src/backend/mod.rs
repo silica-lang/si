@@ -92,6 +92,48 @@ mod tests {
 ///    executes in zero scheduler-visible time and coalesces by construction
 ///    (§5.1/D02; the sim's zero-time boundary is documented in §7.1).
 /// The host simulator enforces both exactly, so this check is metal-only.
+/// §5.6 (audit C4): the watchdog feed/start protocol, derived from the device's
+/// declared register NAMES.  Two supported maps:
+///   * nRF52 (std/nrf_wdt.si): RR0/CRV/START(+RREN) — feed = RR0 <= 0x6E524635;
+///     start = CRV <= timeout in 32768 Hz ticks, RREN <= 1, START <= 1.
+///   * abstract (std/watchdog.si): CR/RLR/KR — feed = KR <= 0xAAAA;
+///     start = RLR <= timeout ms, CR <= 1, KR <= feed.
+pub struct WdtProtocol {
+    /// (address, value) of one feed store.
+    pub feed: (u64, u64),
+    /// Boot-time start sequence: (address, value, comment).
+    pub start: Vec<(u64, u64, &'static str)>,
+}
+
+pub fn wdt_protocol(
+    regs: &std::collections::HashMap<String, u64>,
+    timeout_ns: u64,
+) -> Option<WdtProtocol> {
+    if let (Some(rr0), Some(crv), Some(start)) = (regs.get("RR0"), regs.get("CRV"), regs.get("START")) {
+        // 32768 ticks per second; Renode/hardware clamp CRV at a minimum of 15.
+        let ticks = ((timeout_ns as u128) * 32_768 / 1_000_000_000).max(15) as u64;
+        let mut seq = vec![(*crv, ticks, "WDT CRV: reload (32768 Hz ticks)")];
+        if let Some(rren) = regs.get("RREN") {
+            seq.push((*rren, 1, "WDT RREN: enable reload channel 0"));
+        }
+        seq.push((*start, 1, "WDT TASKS_START"));
+        seq.push((*rr0, 0x6E52_4635, "WDT RR0: initial feed (key)"));
+        return Some(WdtProtocol { feed: (*rr0, 0x6E52_4635), start: seq });
+    }
+    if let (Some(cr), Some(rlr), Some(kr)) = (regs.get("CR"), regs.get("RLR"), regs.get("KR")) {
+        let ms = timeout_ns / 1_000_000;
+        return Some(WdtProtocol {
+            feed: (*kr, 0xAAAA),
+            start: vec![
+                (*rlr, ms, "WDT RLR: reload (ms)"),
+                (*cr, 1, "WDT CR: start"),
+                (*kr, 0xAAAA, "WDT KR: initial feed"),
+            ],
+        });
+    }
+    None
+}
+
 pub fn metal_enforceability(module: &crate::sir::SirModule) -> Vec<String> {
     use crate::sir::{SirOverflow, SirStmt};
     fn has_await(stmts: &[SirStmt]) -> bool {

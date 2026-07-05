@@ -1152,9 +1152,10 @@ impl CBackend {
         for f in ["kind", "pc", "addr", "site"] {
             self.line(&format!("volatile uint32_t __fault_prev_{} = 0U;", f));
         }
-        let wdt_kr = module
-            .watchdog_device
-            .and_then(|wdt| self.device_regs.get(&wdt).and_then(|r| r.get("KR")).copied());
+        let wdt_feed = module.watchdog_device.and_then(|wdt| {
+            let regs = self.device_regs.get(&wdt)?;
+            crate::backend::wdt_protocol(regs, module.watchdog_timeout_ns.unwrap_or(0)).map(|p| p.feed)
+        });
         self.line("static void __enter_safe_state(uint32_t kind, uint32_t pc, uint32_t addr, uint32_t site) {");
         self.indent += 1;
         self.line("__asm__ volatile(\"cpsid i\" ::: \"memory\"); /* no further reactions */");
@@ -1173,12 +1174,12 @@ impl CBackend {
                 self.line("/* safe_policy = hold (default): park in the safe state.  Hold means HOLD — */");
                 self.line("/* the watchdog (if any) is kept fed here, else it would force the reset */");
                 self.line("/* the program explicitly did not ask for (§5.6, audit A6). */");
-                if let Some(kr) = wdt_kr {
+                if let Some((addr, val)) = wdt_feed {
                     // Feed on a self-timed spin, no `wfi`: the degraded world
                     // may have no live timer left to wake us (§5.6/D05), and
                     // hold is terminal.  ~10k spins ≈ sub-ms at 64 MHz — far
                     // inside any legal watchdog window (≤ 1s per the std wdt).
-                    self.line(&format!("for (;;) {{ *(volatile uint32_t *)0x{:08x}UL = 0xAAAAUL; /* WDT KR: feed (hold) */", kr));
+                    self.line(&format!("for (;;) {{ *(volatile uint32_t *)0x{:08x}UL = 0x{:x}UL; /* WDT feed (hold) */", addr, val));
                     self.line("           for (volatile uint32_t __i = 0U; __i < 10000U; __i++) { } }");
                 } else {
                     self.line("for (;;) { __asm__ volatile(\"wfi\"); }");
@@ -2587,24 +2588,25 @@ impl CBackend {
             self.emit_newline();
         }
 
-        // Configure + start the system watchdog over its declared CR/RLR/KR
-        // (§5.6).  Reload = the timeout; CR.start begins it; a KR write feeds it.
-        let wdt_kr = module.watchdog_device.and_then(|wdt| {
+        // Configure + start the system watchdog over its declared registers
+        // (§5.6; audit C4): the protocol is derived from the register names —
+        // nRF RR0/CRV/START (std/nrf_wdt.si, the real peripheral) or the
+        // abstract CR/RLR/KR (std/watchdog.si).
+        let wdt_feed = module.watchdog_device.and_then(|wdt| {
             let regs = self.device_regs.get(&wdt);
-            let (cr, rlr, kr) = match regs.and_then(|r| Some((r.get("CR")?, r.get("RLR")?, r.get("KR")?))) {
-                Some((cr, rlr, kr)) => (*cr, *rlr, *kr),
+            let proto = match regs.and_then(|r| crate::backend::wdt_protocol(r, module.watchdog_timeout_ns.unwrap_or(0))) {
+                Some(p) => p,
                 None => {
-                    self.line("#error \"watchdog device missing a CR/RLR/KR register or MMIO base (§5.6)\"");
+                    self.line("#error \"watchdog device missing RR0/CRV/START or CR/RLR/KR registers (§5.6)\"");
                     return None;
                 }
             };
-            let timeout_ms = module.watchdog_timeout_ns.unwrap_or(0) / 1_000_000;
             self.line("/* configure + start the system watchdog (§5.6) */");
-            self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = {}UL; /* RLR: reload (ms) */", rlr, timeout_ms));
-            self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 0x1UL;  /* CR: start */", cr));
-            self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 0xAAAAUL; /* KR: feed */", kr));
+            for (addr, val, what) in &proto.start {
+                self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 0x{:x}UL; /* {} */", addr, val, what));
+            }
             self.emit_newline();
-            Some(kr)
+            Some(proto.feed)
         });
 
         if needs_tick || timer.is_some() || !events.is_empty() || module_has_bus_xfer(module) {
@@ -2619,7 +2621,7 @@ impl CBackend {
         // when no yielding reaction is mid-transaction (§5.6).  A hung reaction
         // never reaches here (non-yielding → stuck in its ISR) or never goes idle
         // (yielding → frame state != 0), so it is not fed and the watchdog resets.
-        if let Some(kr) = wdt_kr {
+        if let Some((feed_addr, feed_val)) = wdt_feed {
             let yielding: Vec<usize> = module.reactions.iter().filter(|r| r.yields).map(|r| r.id).collect();
             let mut idle = if yielding.is_empty() {
                 "1".to_string()
@@ -2632,7 +2634,7 @@ impl CBackend {
             }
             self.line("for (;;) {");
             self.indent += 1;
-            self.line(&format!("if ({}) {{ *(volatile uint32_t *)0x{:08x}UL = 0xAAAAUL; }} /* feed on clean idle (gated on deadline, §4.5/§5.6) */", idle, kr));
+            self.line(&format!("if ({}) {{ *(volatile uint32_t *)0x{:08x}UL = 0x{:x}UL; }} /* feed on clean idle (gated on deadline, §4.5/§5.6) */", idle, feed_addr, feed_val));
             self.line("__asm__ volatile(\"wfi\");");
             self.indent -= 1;
             self.line("}");

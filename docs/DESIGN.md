@@ -200,6 +200,14 @@ throughout the document; every snippet is meant to parse under it.
 > The abstract `i2c_controller` (+ MockBusController) remains the sim-modelled bus and the
 > arbitration/fault-match substrate; migrating those onto in-language bodies and retiring the
 > name-convention path is tracked as C3b/C7.
+>
+> **C4 — the real watchdog is implemented**: `std/nrf_wdt.si` declares the actual nRF52840 WDT
+> (CRV in 32768 Hz ticks / RREN / TASKS_START / RR0 with the 0x6E524635 reload key); the
+> backends derive the feed/start protocol from the register names (nRF vs the abstract
+> CR/RLR/KR — both supported).  `harness/real_wdt.sh` proves the §5.6 contract against
+> Renode's own `Timers.NRF52840_Watchdog` on both backends — a wedged bus stops the idle
+> feeds and the REAL watchdog resets the machine (canary-seeded detection); MockWatchdog is
+> retired from this path.
 > `examples/pure_fn.si`, `examples/arrays.si`, `examples/bus_block_nrf52840.si` + tests.
 > `examples/if_else.si`, `examples/for_loop.si`, `examples/const_items.si` + matching tests.
 

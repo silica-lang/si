@@ -946,29 +946,24 @@ impl LlvmBackend {
             );
         }
 
-        // Configure + start the system watchdog over its declared CR/RLR/KR
-        // (§5.6, P5-4): reload = the timeout (ms), CR.start begins it, a KR write
-        // feeds it.  Mirrors the C startup.
-        let wdt_regs: Option<(u64, u64, u64)> = module.watchdog_device.and_then(|wdt| {
+        // Configure + start the system watchdog over its declared registers
+        // (§5.6; audit C4): protocol derived from register names (nRF
+        // RR0/CRV/START or abstract CR/RLR/KR).  Mirrors the C startup.
+        let wdt_feed: Option<(u64, u64)> = module.watchdog_device.and_then(|wdt| {
             let regs = self.device_regs.get(&wdt)?;
-            Some((*regs.get("CR")?, *regs.get("RLR")?, *regs.get("KR")?))
+            let proto = crate::backend::wdt_protocol(regs, module.watchdog_timeout_ns.unwrap_or(0))?;
+            for (addr, val, what) in &proto.start {
+                self.m_store32(*addr, &val.to_string(), what);
+            }
+            Some(proto.feed)
         });
-        let wdt_kr = if let Some((cr, rlr, kr)) = wdt_regs {
-            let timeout_ms = module.watchdog_timeout_ns.unwrap_or(0) / 1_000_000;
-            self.m_store32(rlr, &timeout_ms.to_string(), "WDT RLR: reload (ms)");
-            self.m_store32(cr, "1", "WDT CR: start");
-            self.m_store32(kr, "43690", "WDT KR: feed (0xAAAA)");
-            Some(kr)
-        } else {
-            None
-        };
 
         // Enable interrupts, then idle forever.
         self.m_asm("cpsie i", "enable IRQs");
         let idle = self.fresh_label("idle");
         self.inst(&format!("br label %{}", idle));
         self.label(&idle);
-        if let Some(kr) = wdt_kr {
+        if let Some((feed_addr, feed_val)) = wdt_feed {
             // Feed the watchdog ONLY on a clean return to idle (§5.6): no yielding
             // reaction mid-transaction AND no `within` deadline missed.  A hung
             // reaction never satisfies this, so the watchdog resets the system.
@@ -1010,7 +1005,7 @@ impl LlvmBackend {
                 None => self.inst(&format!("br label %{}", feed_l)),
             }
             self.label(&feed_l);
-            self.m_store32(kr, "43690", "WDT KR: feed on clean idle (§5.6)");
+            self.m_store32(feed_addr, &feed_val.to_string(), "WDT feed on clean idle (§5.6)");
             self.inst(&format!("br label %{}", after_l));
             self.label(&after_l);
             self.m_asm("wfi", "idle");
@@ -2891,22 +2886,23 @@ impl LlvmBackend {
                 self.inst(&format!("br label %{}", spin));
             }
             SirSafePolicy::Hold => {
-                let wdt_kr = module
-                    .watchdog_device
-                    .and_then(|wdt| self.device_regs.get(&wdt).and_then(|r| r.get("KR")).copied());
+                let wdt_feed = module.watchdog_device.and_then(|wdt| {
+                    let regs = self.device_regs.get(&wdt)?;
+                    crate::backend::wdt_protocol(regs, module.watchdog_timeout_ns.unwrap_or(0)).map(|p| p.feed)
+                });
                 let hold = self.fresh_label("holdloop");
-                if let Some(kr) = wdt_kr {
+                if let Some((feed_addr, feed_val)) = wdt_feed {
                     // Feed on a self-timed spin, no `wfi`: the degraded world
                     // may have no live timer left to wake us (§5.6/D05), and
                     // hold is terminal.  ~10k spins ≈ sub-ms at 64 MHz.
                     let p = self.fresh();
-                    self.inst(&format!("{} = inttoptr i64 {} to ptr", p, kr));
+                    self.inst(&format!("{} = inttoptr i64 {} to ptr", p, feed_addr));
                     let cnt = self.fresh();
                     self.inst(&format!("{} = alloca i32", cnt));
                     let spin = self.fresh_label("holdspin");
                     self.inst(&format!("br label %{}", hold));
                     self.label(&hold);
-                    self.inst(&format!("store volatile i32 43690, ptr {} ; WDT KR feed — hold means HOLD (audit A6)", p));
+                    self.inst(&format!("store volatile i32 {}, ptr {} ; WDT feed — hold means HOLD (audit A6)", feed_val, p));
                     self.inst(&format!("store volatile i32 0, ptr {}", cnt));
                     self.inst(&format!("br label %{}", spin));
                     self.label(&spin);
