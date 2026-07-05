@@ -861,9 +861,15 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       hiding real; legacy implicit-global kept as compat (zero breakage);
       chip-ID example migrated, real_twim re-PASS. User-module namespaces =
       future work. +5 tests.
-- [ ] E2 Per-reaction `priority <n>` mapped to the 3 NVIC bits; split `every` across
-      TIMER compare channels by priority; groundwork response-time report from measured
-      per-segment WCET.
+- [x] E2 Per-reaction priority — PR #145. `priority <n>` (0..=5) overrides class
+      defaults; flows through sim ordering/ceilings/BASEPRI/the C6 NVIC plan
+      (shared lines take the most urgent contender — pinned); `silicac: sched:`
+      compile report (trigger/priority/deadline + IRQ plan) = RTA groundwork.
+      Shared-timer-line latency caveat documented. +4 tests.
+- [ ] E2b Per-priority timer split: distinct-priority `every` groups on separate
+      TIMER instances (TIMER3/4) with their own IRQ+IPR, removing the shared-line
+      latency caveat; measured per-segment WCET into the sched report (post-P8
+      unless demanded sooner).
 - [ ] E3 `sim` block assertions (`expect <cond> at <t>`) — moves gate logic from shell
       scripts into the language.
 - [ ] E4 On-metal structured trace ring (promised §11 Phase 0; only the fault record
