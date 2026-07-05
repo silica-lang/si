@@ -626,9 +626,14 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       `crit_saved` stack) — the leak permanently silenced TIMER IRQs.
       examples/every_overrun_nrf52840.si + harness/timer_overrun.sh. **Renode PASS**
       (C: 99-period overrun recovered; llvm: 159) + 5 regression gates re-PASS.
-- [ ] A3 Bus claim critical section (H1) `[metal]`: wrap claim→kick→owner-assign in a
-      BASEPRI ceiling; unify tie-break with sim (`c.rs:604-628,794` vs
-      `sim/mod.rs:775-791`).
+- [x] A3 Bus claim critical section (H1) `[metal]` — PR #107. Both backends wrap
+      claim→kick→owner-assign (and the waiter record) in a BASEPRI ceiling at the
+      contenders' max priority via the new conditional `__set_BASEPRI_MAX`/`msr
+      basepri_max` (never loosens a tighter outer mask), saved mask restored on every
+      exit. Sim grant tie-break unified to lowest reaction id (was arrival order) =
+      metal `bus_grant_order`. +3 tests (C shape w/ per-exit restore, LLVM canary, sim
+      reverse-enqueue tie). **Renode PASS**: bus_arbitration + bus_parity (C and llvm),
+      bus_refire, metal_vs_sim.
 - [ ] A4 Typed locals/frame temps (H2) `[metal]`: thread SirType width into C locals
       (`c.rs:438-441,519`) and LLVM frame globals (`llvm.rs:1059`); fixes `now()`
       truncation on metal.

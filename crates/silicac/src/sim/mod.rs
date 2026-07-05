@@ -776,11 +776,15 @@ impl<'m> Sim<'m> {
             let module = self.module;
             match self.bus_waiters.get(&device) {
                 Some(w) if !w.is_empty() => {
+                    // Highest priority wins; ties break to the LOWEST reaction
+                    // id (not arrival order), matching both metal backends'
+                    // `bus_grant_order` — the documented P6-9 contract
+                    // (audit 2026-07-04 A3).
                     let mut best = 0usize;
                     let mut best_pri = module.reactions[w[0].reaction].priority;
                     for (i, a) in w.iter().enumerate().skip(1) {
                         let p = module.reactions[a.reaction].priority;
-                        if p > best_pri {
+                        if p > best_pri || (p == best_pri && a.reaction < w[best].reaction) {
                             best = i;
                             best_pri = p;
                         }

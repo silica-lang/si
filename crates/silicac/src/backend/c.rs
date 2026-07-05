@@ -607,8 +607,29 @@ impl CBackend {
                     // P6-9 contended bus: claim only if free + no higher-priority
                     // waiter; else record as a waiter and suspend.  The `__kick`
                     // label is the re-entry point a grant jumps back to.
+                    //
+                    // Audit A3: the whole claim→kick→owner-assign (or the waiter
+                    // record) runs under a BASEPRI ceiling at the contenders' max
+                    // priority — contenders execute in different-priority ISRs, so
+                    // an unmasked check-then-kick is a TOCTOU race (a preemptor
+                    // could claim and kick between them, and the resumed loser
+                    // would corrupt the in-flight programming).  `BASEPRI_MAX`
+                    // (conditional raise) so a tighter outer mask is never
+                    // loosened; both exits restore the saved mask before return.
                     let claim = self.bus_claim_cond(*device, n);
+                    let ceiling = self
+                        .bus_contenders[device]
+                        .iter()
+                        .map(|&(_, p)| p)
+                        .max()
+                        .unwrap_or(0);
+                    let bp = self.basepri_byte(ceiling);
                     self.line(&format!("__kick_{}_{}: ;", n, i));
+                    self.line(&format!("{{ /* bus-claim critical: ceiling {} (BASEPRI_MAX 0x{:02x}; audit A3) */", ceiling, bp));
+                    self.indent += 1;
+                    self.line("uint32_t __bp_bus = __get_BASEPRI();");
+                    self.line(&format!("__set_BASEPRI_MAX(0x{:02x}U);", bp));
+                    self.line("__ISB();");
                     self.line(&format!("if ({}) {{", claim));
                     self.indent += 1;
                     for l in self.emit_bus_kick_metal(*device, op, args, n) {
@@ -616,13 +637,19 @@ impl CBackend {
                     }
                     self.line(&format!("__bus_waiting_{} = 0U;", n));
                     self.line(&format!("{}.__state = {}U;", frame, i + 1));
+                    self.line("__DMB();");
+                    self.line("__set_BASEPRI(__bp_bus);");
                     self.line("return; /* claimed the bus (§5.2/P6-9) */");
                     self.indent -= 1;
                     self.line("} else {");
                     self.indent += 1;
                     self.line(&format!("__bus_waiting_{} = 1U;", n));
                     self.line(&format!("{}.__state = {}U;", frame, i + 1));
+                    self.line("__DMB();");
+                    self.line("__set_BASEPRI(__bp_bus);");
                     self.line("return; /* bus busy — wait for a grant (§5.2/P6-9) */");
+                    self.indent -= 1;
+                    self.line("}");
                     self.indent -= 1;
                     self.line("}");
                 } else {
@@ -1848,6 +1875,8 @@ impl CBackend {
         }
         self.line("/* BASEPRI access for priority-ceiling critical sections (§5.5). */");
         self.line("#define __set_BASEPRI(v) __asm__ volatile(\"msr basepri, %0\" :: \"r\"((uint32_t)(v)) : \"memory\")");
+        self.line("/* Conditional raise: writes only if it tightens the mask (never loosens an outer ceiling; audit A3). */");
+        self.line("#define __set_BASEPRI_MAX(v) __asm__ volatile(\"msr basepri_max, %0\" :: \"r\"((uint32_t)(v)) : \"memory\")");
         self.line("static inline uint32_t __get_BASEPRI(void) { uint32_t __r; __asm__ volatile(\"mrs %0, basepri\" : \"=r\"(__r)); return __r; }");
         self.line("");
         self.line("/* Symbols provided by the generated linker script (§6.4). */");
