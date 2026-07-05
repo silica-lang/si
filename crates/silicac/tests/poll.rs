@@ -68,9 +68,10 @@ fn poll_timeout_raises_the_fault_and_runs_the_disposition() {
 fn poll_lowers_to_a_bounded_spin_with_disposition_on_metal() {
     let sir = compile(&program("  every 1000ms on fault skip {\n    dev.send(0x41)?\n    sent = sent + 1\n  }"));
     let out = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
-    // A bounded busy-wait over the polled register (SR.txe @ 0x4000_4000 bit 7).
-    assert!(out.contains("bounded busy-wait (§3.2)"), "poll comment:\n{out}");
-    assert!(out.contains("uint32_t __spins = 0U;") && out.contains("__faulted = 1U; break;"), "bounded spin → fault:\n{out}");
+    // A time-bounded busy-wait over the polled register (audit A18: the budget
+    // is TIMER2 µs, not an iteration count).
+    assert!(out.contains("time-bounded busy-wait (§3.2, audit A18)"), "poll comment:\n{out}");
+    assert!(out.contains("TASKS_CAPTURE[3]") && out.contains("__faulted = 1U; break;"), "time budget → fault:\n{out}");
     assert!(out.contains("0x40004000UL") && out.contains(">> 7"), "reads the polled SR.txe field:\n{out}");
     // On timeout the reaction's `skip` disposition runs (drops the activation).
     assert!(out.contains("if (__faulted) {") && out.contains("return; /* skip: drop this activation */"), "skip on timeout:\n{out}");

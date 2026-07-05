@@ -1143,16 +1143,25 @@ impl CBackend {
             SirStmt::Poll { cond, fault_code, within_ns } => match self.target {
                 Target::MetalNrf52840 => {
                     // Bounded busy-wait (§3.2): spin until `cond` holds; on the
-                    // bound elapsing, set `__faulted` and route to the reaction's
-                    // Layer-2 disposition.  Does not yield.
+                    // budget elapsing, set `__faulted` and route to the
+                    // reaction's Layer-2 disposition.  Does not yield.
+                    // Audit A18: the budget is TIME (TIMER2 1 µs CAPTURE[3]
+                    // deltas) — it was an ITERATION count, so a "10 ms" poll
+                    // actually spun ~10M iterations (seconds at 64 MHz), and a
+                    // >2^32 ns budget truncated through `{}UL`.  The unsigned
+                    // subtraction rides the 32-bit counter wrap.
                     let c = self.emit_expr(cond);
-                    let bound = (*within_ns).max(1);
-                    self.line(&format!("{{ /* poll `{}` within {}ns: bounded busy-wait (§3.2) */", fault_code, within_ns));
+                    let bound_us = (*within_ns / 1_000).clamp(1, u32::MAX as u64);
+                    let cap3 = TICK_TIMER_BASE + 0x040 + 12; // TASKS_CAPTURE[3]
+                    let cc3 = TICK_TIMER_BASE + 0x540 + 12; // CC[3]
+                    self.line(&format!("{{ /* poll `{}` within {}ns: time-bounded busy-wait (§3.2, audit A18) */", fault_code, within_ns));
                     self.indent += 1;
-                    self.line("uint32_t __spins = 0U;");
+                    self.line(&format!("*(volatile uint32_t *)0x{cap3:08x}UL = 1UL; /* TASKS_CAPTURE[3] */"));
+                    self.line(&format!("uint32_t __t0 = *(volatile uint32_t *)0x{cc3:08x}UL; /* start (us) */"));
                     self.line(&format!("while (!({})) {{", c));
                     self.indent += 1;
-                    self.line(&format!("if (++__spins > {}UL) {{ __faulted = 1U; break; }}", bound));
+                    self.line(&format!("*(volatile uint32_t *)0x{cap3:08x}UL = 1UL;"));
+                    self.line(&format!("if ((uint32_t)(*(volatile uint32_t *)0x{cc3:08x}UL - __t0) > {bound_us}UL) {{ __faulted = 1U; break; }}"));
                     self.indent -= 1;
                     self.line("}");
                     self.indent -= 1;
@@ -1169,18 +1178,25 @@ impl CBackend {
             },
             SirStmt::Await { cond, fault_code, within_ns, recheck_ns } => match self.target {
                 Target::MetalNrf52840 => {
-                    // §5.2 — a suspending wait.  On metal this is currently lowered
-                    // as a bounded re-check loop respecting `within` (the condition
-                    // can be set by an ISR between checks); a full D2-style
-                    // suspend/resume of the handler frame is a follow-up.
+                    // §5.2 — a suspending wait.  Top-level awaits lower to the
+                    // frame state machine (P6-5); this arm covers a NESTED
+                    // await (inside a match arm) as a bounded re-check loop.
+                    // Audit A18: the budget is TIME (TIMER2 CAPTURE[3] deltas)
+                    // — it was a count of wfi WAKEUPS, so a busy interrupt
+                    // load burned the budget early.
                     let c = self.emit_expr(cond);
-                    let bound = (*within_ns / (*recheck_ns).max(1)).max(1);
-                    self.line(&format!("{{ /* await `{}` within {}ns: bounded re-check (§5.2) */", fault_code, within_ns));
+                    let _ = recheck_ns; // time-driven now (the sim still paces re-checks by it)
+                    let bound_us = (*within_ns / 1_000).clamp(1, u32::MAX as u64);
+                    let cap3 = TICK_TIMER_BASE + 0x040 + 12; // TASKS_CAPTURE[3]
+                    let cc3 = TICK_TIMER_BASE + 0x540 + 12; // CC[3]
+                    self.line(&format!("{{ /* await `{}` within {}ns: time-bounded re-check (§5.2, audit A18) */", fault_code, within_ns));
                     self.indent += 1;
-                    self.line("uint32_t __waits = 0U;");
+                    self.line(&format!("*(volatile uint32_t *)0x{cap3:08x}UL = 1UL; /* TASKS_CAPTURE[3] */"));
+                    self.line(&format!("uint32_t __t0 = *(volatile uint32_t *)0x{cc3:08x}UL; /* start (us) */"));
                     self.line(&format!("while (!({})) {{", c));
                     self.indent += 1;
-                    self.line(&format!("if (++__waits > {}UL) {{ __faulted = 1U; break; }}", bound));
+                    self.line(&format!("*(volatile uint32_t *)0x{cap3:08x}UL = 1UL;"));
+                    self.line(&format!("if ((uint32_t)(*(volatile uint32_t *)0x{cc3:08x}UL - __t0) > {bound_us}UL) {{ __faulted = 1U; break; }}"));
                     self.line("__asm__ volatile(\"wfi\"); /* yield to ISRs between re-checks */");
                     self.indent -= 1;
                     self.line("}");
@@ -2053,7 +2069,10 @@ impl CBackend {
         let needs_tick = module_uses_now(module)
             || !self.deadline_ticks.is_empty()
             || module.watchdog_device.is_some()
-            || !await_ids.is_empty(); // P6-5: the tick re-checks suspended awaits
+            || !await_ids.is_empty() // P6-5: the tick re-checks suspended awaits
+            // Audit A18: poll/await budgets are TIME-based (TIMER2 CAPTURE
+            // deltas), so any bounded wait needs the timer running.
+            || module.reactions.iter().any(|r| body_has_poll(&r.body) || body_has_await(&r.body));
         let timer = match timer_plan(module) {
             Ok(p) => p,
             Err(e) => {
