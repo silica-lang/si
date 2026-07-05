@@ -936,6 +936,15 @@ keep running), **`safe`** (drive devices to safe state — §5.6), **`escalate`*
 Layer-3 handler). The default if unstated is conservative (`escalate`) so that an unhandled fault is
 never silently dropped.
 
+**`retry` semantics (audit 2026-07-04 A16).** `retry` re-runs the *whole handler body from the
+top*, with **fresh locals** (the activation's temporaries are cleared on every attempt, on all
+three consumers).  Reactions are not transactions: cell writes and bus operations already
+performed before the faulting op are **not rolled back** — a retried prefix re-executes, so
+authors keep pre-fault effects idempotent.  (A lint flagging non-idempotent prefixes under
+`retry` lands with the structured-diagnostics work, P8-D1.)  Exhausted retries escalate to
+Layer 3 (A8).  Gate: `harness/bus_retry.sh` — a mid-run injected NAK on the mock controller is
+recovered by retry on both backends.
+
 > **Status (audit 2026-07-04 A8).** "Never silently dropped" is now literally true: `escalate`
 > (and retry exhaustion) reaches the Layer-3 handler on all three consumers — devices drive to
 > their safe states via `__enter_safe_state` (kind 6) and the declared §5.6 `safe_policy`

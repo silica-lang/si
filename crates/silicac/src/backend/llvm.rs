@@ -663,6 +663,17 @@ impl LlvmBackend {
                     let r1 = self.fresh();
                     self.inst(&format!("{} = add i32 {}, 1", r1, r));
                     self.inst(&format!("store i32 {}, ptr %__retry", r1));
+                    // Audit A16: fresh locals on each attempt (sim parity).
+                    let mut locals: Vec<(String, u32)> = self
+                        .vars
+                        .iter()
+                        .filter(|(_, v)| !v.2)
+                        .map(|(n, v)| (n.clone(), v.0))
+                        .collect();
+                    locals.sort();
+                    for (n, bits) in locals {
+                        self.inst(&format!("store i{} 0, ptr %{}.addr ; audit A16", bits, n));
+                    }
                     self.inst(&format!("br label %{}", loop_l));
                     self.label(&giveup);
                     // Audit A8: exhausted retries escalate → Layer 3.
@@ -1616,6 +1627,16 @@ impl LlvmBackend {
                 self.inst(&format!("{} = add i32 {}, 1", r1, r));
                 self.inst(&format!("store volatile i32 {}, ptr @{}retry", r1, prefix));
                 self.inst(&format!("store volatile i32 0, ptr @{}faulted", prefix));
+                // Audit A16: fresh locals on each attempt (sim clears on retry;
+                // a stale temp read before reassignment diverged on metal).
+                if let Some((p, temps)) = self.frame.clone() {
+                    let mut ts: Vec<&String> = temps.iter().collect();
+                    ts.sort();
+                    for t in ts {
+                        let (bits, _) = self.reaction_locals.get(t.as_str()).copied().unwrap_or((32, false));
+                        self.inst(&format!("store volatile i{} 0, ptr @{}{} ; audit A16", bits, p, t));
+                    }
+                }
                 self.inst(&format!("br label %{}", seg0));
                 self.label(&exhaust);
                 // Audit A8: exhausted retries escalate → Layer 3.

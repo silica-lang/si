@@ -1718,3 +1718,41 @@ fn metal_frame_temp_names_do_not_leak_into_later_reactions() {
     assert!(!ll.contains("store i32 9, ptr @x"), "no store to an undefined @x global:\n{}", ll);
     assert_no_c_isms(&ll);
 }
+
+#[test]
+fn metal_retry_clears_frame_temps() {
+    // Audit A16: the frame retry path zero-stores every cross-yield temp
+    // before re-running segment 0 (the sim clears locals on retry — a stale
+    // temp read before reassignment diverged on metal).
+    let busxfer = SirStmt::BusXfer {
+        device: 0,
+        op: "read_reg".into(),
+        args: vec![SirExpr::U64(0x76), SirExpr::U64(0xFA)],
+        dst: "__bus".into(),
+        propagate: true,
+        fault_codes: vec!["nak".into()],
+        code_dst: None,
+    };
+    let mut m = module(vec![cell("out", SirType::U32, 0)], vec![]);
+    let mut rx = reaction(vec![
+        SirStmt::Assign { target: SirPlace::Var("t0".into()), value: SirExpr::U64(7) },
+        busxfer,
+        SirStmt::Assign { target: SirPlace::Var("out".into()), value: SirExpr::Load("t0".into()) },
+    ]);
+    rx.id = 1;
+    rx.trigger = SirTrigger::EveryNs(100_000_000);
+    rx.yields = true;
+    rx.disposition = SirDisposition::Retry { max: 3 };
+    m.reactions.push(rx);
+    let reg = |name: &str, off: u64| SirReg {
+        name: name.into(), offset: off, width: 32, access: SirRegAccess::Rw, reset: 0,
+    };
+    m.devices.push(SirDevice {
+        id: 0, name: "i2c0".into(), base_addr: Some(0x4000_3000),
+        kind: SirDeviceKind::Generic,
+        regs: vec![reg("CR", 0x0), reg("SR", 0x4), reg("SA", 0x8), reg("RA", 0xC), reg("DR", 0x10)],
+    });
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    assert!(ll.contains("ptr @__rf_1_t0 ; audit A16"), "retry must zero the frame temp:\n{}", ll);
+    assert_no_c_isms(&ll);
+}

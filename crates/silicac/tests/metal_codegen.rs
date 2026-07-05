@@ -570,7 +570,11 @@ fn propagated_bus_fault_lowers_to_the_reaction_disposition() {
     // The fault is detected in the resumed segment, guarded on the frame flag.
     assert!(out.contains("if (__rf_0.__faulted) {"), "fault guard on the frame flag:\n{out}");
     // Retry re-runs from segment 0 without resetting the retry counter.
-    assert!(out.contains("if (__rf_0.__retry < 3U) { __rf_0.__retry++; __rf_0.__faulted = 0U; goto __seg_0_0; }"), "bounded retry re-kicks:\n{out}");
+    // Audit A16: the retry path zeroes the frame temps (fresh locals, sim
+    // parity) before re-running segment 0.
+    assert!(out.contains("if (__rf_0.__retry < 3U) { __rf_0.__retry++; __rf_0.__faulted = 0U; "), "bounded retry re-kicks:\n{out}");
+    let retry_line = out.lines().find(|l| l.contains("__rf_0.__retry < 3U")).expect("retry line");
+    assert!(retry_line.contains("goto __seg_0_0; } /* audit A16: fresh locals */"), "retry ends in the seg-0 goto:\n{retry_line}");
     assert!(out.contains("__enter_safe_state(6U, 0U, 0U, 0U); /* retries exhausted → Layer 3 (audit A8) */"), "Layer 3 after exhaustion:\n{out}");
 }
 
