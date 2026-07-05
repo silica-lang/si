@@ -641,8 +641,11 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       examples/instant_across_yield_nrf52840.si + harness/instant_frame.sh (6 s
       through the 2^32 ns wrap). **Renode PASS** C + llvm (ok=11; truncating temp
       froze at ~8) + 6 regression gates re-PASS.
-- [ ] A5 LLVM bus IRQ IPR (H3): mirror C's write (`c.rs:2237-2252`); canary: every
-      enabled IRQ line has an IPR store (`tests/llvm_canary.rs`).
+- [x] A5 LLVM bus IRQ IPR (H3) — PR #110. Reset handler now writes the bus line's
+      NVIC IPR (max yielding reaction's ceiling), mirroring C — it defaulted to the
+      unmaskable priority 0, letting a completion resume inside another reaction's
+      critical. New canary asserts the 0xE000E408 store + every ISER enable has a
+      matching IPR store. Renode BUILD=llvm bus gates PASS.
 - [ ] A6 Layer-3 safe-state (C3) `[metal]`: `__drive_safe()` from `__hardfault_decode`
       (`c.rs:1763`); `.noinit` fault latch consulted at boot; §5.6 post-safe policy
       (`hold` feeds/disables watchdog; `panic-and-reset` latches + resets).
