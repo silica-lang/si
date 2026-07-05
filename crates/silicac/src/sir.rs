@@ -119,6 +119,13 @@ pub struct SirReaction {
     /// Feeds the Layer-3 PC→(handler, `when`-state) site map so a fault in this
     /// handler can be attributed to the state it was operating in.  Sorted by id.
     pub when_state: Vec<(usize, String)>,
+    /// Audit 2026-07-04 A4: the reaction's local temporaries with their SIR
+    /// types — user `let`s, op-inline args/results, match temps — recorded by
+    /// the resolver at creation.  The metal backends size local declarations
+    /// and cross-yield frame members from this (a 64-bit `instant` local used
+    /// to be silently truncated to `uint32_t`/`i32`).  A name not listed here
+    /// defaults to 32 bits.  Sorted by name.
+    pub locals: Vec<(String, SirType)>,
 }
 
 /// Event-source overflow policy (§5.1/D02).
@@ -565,6 +572,30 @@ pub enum SirType {
 }
 
 impl SirType {
+    /// Scalar `(bits, signed)` for local-declaration sizing (audit A4); `None`
+    /// for aggregates (ring/buffer/pool) and `bytes` (pointer-shaped).  Fixed
+    /// reports its storage width; floats their IEEE width.
+    pub fn scalar_bits_signed(&self) -> Option<(u32, bool)> {
+        Some(match self {
+            SirType::Bool | SirType::U8 => (8, false),
+            SirType::U16 => (16, false),
+            SirType::U32 => (32, false),
+            SirType::U64 | SirType::Instant | SirType::Duration => (64, false),
+            SirType::S8 => (8, true),
+            SirType::S16 => (16, true),
+            SirType::S32 => (32, true),
+            SirType::S64 => (64, true),
+            SirType::F32 => (32, false),
+            SirType::F64 => (64, false),
+            SirType::Fixed { int_bits, frac_bits, signed } => {
+                let total = (*int_bits as u32) + (*frac_bits as u32);
+                let stored = if total <= 8 { 8 } else if total <= 16 { 16 } else if total <= 32 { 32 } else { 64 };
+                (stored, *signed)
+            }
+            SirType::Bytes | SirType::Ring { .. } | SirType::Buffer { .. } | SirType::Pool { .. } => return None,
+        })
+    }
+
     pub fn c_type(&self) -> &'static str {
         match self {
             SirType::Bool => "uint8_t",

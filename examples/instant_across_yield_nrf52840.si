@@ -1,0 +1,44 @@
+// 64-bit locals across a suspension (audit 2026-07-04 A4, §4.5/§5.2).
+//
+// `t0` is an `instant` (u64 ns) captured before an `await` — on metal it lives
+// in the reaction's cross-yield frame.  Before A4 both backends declared every
+// frame temp 32-bit, so `t0` silently truncated and `now() - t0` went wrong
+// the moment uptime passed 2^32 ns (~4.3 s): `ok` froze while the program kept
+// "running".  With typed locals the arithmetic stays correct indefinitely.
+//
+//   silicac --sim examples/instant_across_yield_nrf52840.si
+//   RENODE=… ./harness/instant_frame.sh              # C backend, 6 s virtual
+//   RENODE=… BUILD=llvm ./harness/instant_frame.sh   # LLVM backend
+
+board nrf52840_dk {
+  soc nrf52840 {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks { sysclk : clock_source = 64MHz }
+  }
+}
+
+program app {
+  use board nrf52840_dk as dev
+
+  cell ticker : u32 = 0        // set by the fast reaction; the await's wake condition
+  cell ok     : u32 = 0        // counts correct round-trip time measurements
+
+  every 100ms { ticker = ticker + 1 }
+
+  every 500ms on fault skip {
+    let t0 = now()                                   // instant → 64-bit frame temp
+    await ticker > 0 within 50ms else fault timeout  // suspends: t0 crosses the yield
+    let dt = now() - t0                              // instant - instant → duration
+    match dt < 50ms {                                // true whenever t0 didn't truncate
+      true => { ok = ok + 1 }
+      _    => { }
+    }
+  }
+}
+
+sim app_sim for app {
+  run until 1600ms             // sim reference: ok = 3 (checks at 500/1000/1500ms)
+}

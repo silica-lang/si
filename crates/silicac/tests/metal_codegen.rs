@@ -883,3 +883,35 @@ program app {
         }
     }
 }
+
+#[test]
+fn sixty_four_bit_locals_keep_their_width() {
+    // Audit A4: reaction locals and cross-yield frame members are sized from
+    // the resolver's recorded types.  An `instant` local (u64 ns) used to be
+    // declared `uint32_t` on metal — `let t0 = now()` truncated, so
+    // `now() - t0` misfired once uptime passed 2^32 ns (~4.3 s).
+    let sir = compile(
+        r#"
+        board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+        program p {
+          use board b as dev
+          cell ticker : u32 = 0
+          cell ok : u32 = 0
+          every 100ms { ticker = ticker + 1 }
+          every 500ms on fault skip {
+            let t0 = now()
+            await ticker > 0 within 50ms else fault timeout
+            let dt = now() - t0
+            match dt < 50ms { true => { ok = ok + 1 } _ => { } }
+          }
+        }
+        "#,
+    );
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
+    // The instants cross the await, so they are frame members — 64-bit.
+    assert!(src.contains("uint64_t t0;"), "t0 frame member must be 64-bit:\n{src}");
+    assert!(src.contains("uint64_t dt;"), "dt frame member must be 64-bit:\n{src}");
+    // The recorded locals table reaches the SIR.
+    let r = sir.reactions.iter().find(|r| r.locals.iter().any(|(n, _)| n == "t0")).expect("reaction with t0");
+    assert!(r.locals.iter().any(|(n, t)| n == "t0" && matches!(t, silicac::sir::SirType::Instant)));
+}
