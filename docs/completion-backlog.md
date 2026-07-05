@@ -786,9 +786,13 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       REAL NRF52840_I2C + REAL Sensors.BMP180 → chip-ID 0x55 read back, PASS on
       C + llvm. Sim boundary documented (no host TWI model → awaits time out,
       skip); wide reg-write trace render fixed en route.
-- [ ] C3b Migrate bus arbitration + fault-match onto in-language bodies; retire the
-      abstract i2c_controller's name-convention lowering + MockBusController once
-      the sim grows a TWI model (or fold into C7's drift sweep).
+- [ ] C3b (dispositioned by C7, PR #137: post-P8 scope) Migrate bus arbitration +
+      fault-match onto in-language bodies; retire the abstract i2c_controller's
+      name-convention lowering + MockBusController. Blocked on a host TWI model
+      for the sim (the C5-documented boundary) and a language-level bus-claim
+      construct — a P9-sized project. The audit's H9 honesty demand is already
+      closed by C3+C4 (real TWI + real WDT models); the abstract controller
+      remains the sim-modelled bus, clearly labelled in std/DESIGN.
 - [x] C4 Real watchdog — PR #134. std/nrf_wdt.si (real map: CRV ticks/RREN/START/
       RR0 + 0x6E524635 key); shared backend::wdt_protocol derives feed/start from
       register names (nRF or abstract), all 3 feed sites x both backends. NEW

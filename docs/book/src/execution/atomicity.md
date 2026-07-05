@@ -19,7 +19,9 @@ no others.
 cell counter : u32 = 0
 
 on tick.elapsed     { counter += 1 }        // compiler: this access needs the ceiling section
-every 1s            { let c = counter; counter = 0; report(c) }
+every 1s            { let c = 0
+                      atomic { c = counter  counter = 0 }   // read-and-reset: ONE atomic step
+                      report(c) }
 ```
 
 You write neither locks nor interrupt masks. Because the access set is fully static, the analysis

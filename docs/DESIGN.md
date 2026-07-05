@@ -414,6 +414,10 @@ their use sites (§4.6). `pll(hse, mul = 84, div = 8)` is evaluated at compile t
 `clock_source` whose `.hz` is known statically — which is what makes `clock.hz / baud` in the uart
 `enable` op a constant.
 
+> **Status (audit C7):** voltage forms (`3v3`, `1v8`) currently lex as fixed-point decimals — the
+> unit is cosmetic, not checked at use sites; typed voltage checking is bundled with the P8-D6
+> literal decision.
+
 ### 3.4 A reactive program: blink + button
 
 `on <event>` and `every <duration>` are the **entire** concurrency model. No task-create, no
@@ -504,7 +508,10 @@ device bme280 implements sensor {
   }
 
   states { uninit, ready, sleep }    // `sleep` is the device typestate, distinct from the `mode` config field
-  safe_state = sleep                 // driven here on fault via a bounded safe op (§5.6)
+  safe_state = sleep                 // (sketch: a composed device's safe op must run over a
+                                     //  possibly-wedged bus — bounded safe ops for composed
+                                     //  devices are an open §5.6/D05 refinement; today the
+                                     //  fault path drives LEAF devices' safe registers)
 
   ops {
     op init() when uninit -> () or fault {
@@ -721,6 +728,9 @@ coprocessor deferrals open (§10): they are already in the type model, so adding
 *binding/trigger* concepts `on` and `every`. It does **not** know what a UART or an NVIC is. A
 device declares `emits <name> : event`; `on usart2.rx_ready { ... }` binds a handler to that event
 source. The compiler resolves the binding to a concrete IRQ by following the device's `needs irq`
+(status, audit C7: on the nRF52840 slice this resolution is a fixed backend mapping — GPIOTE
+IRQ 6 for pin events — the declared `needs irq` relation is honored structurally but not yet
+consulted for the number; board-declared IRQ routing lands with P8-E2/E5)
 relation into the (ordinary, std-lib) interrupt-controller device, and generates the vector-table
 entry. `every` is implemented over an ordinary timer device the same way. **The primitives are
 control-flow constructs; the devices remain equal citizens.** Nothing about `gpio`, `uart`, or the
@@ -1154,6 +1164,11 @@ semaphores, or mutexes in the surface language. A **reaction** is bound to an ev
 reaction(s) run. Priorities derive from the event source (an IRQ priority; a timer tick), and the
 compiler knows the full static set of reactions and the cells each touches.
 
+> **Status (audit C7):** today the derivation is a fixed per-trigger-class mapping — timer
+> reactions run at priority 1, device-event reactions at 2 (device/IRQ events outrank periodic
+> work, §5.1) — not yet a per-source IRQ-priority model; per-reaction `priority` + the board's
+> IRQ numbers feed in with P8-E2.
+
 **Scheduler contract (D02).** "Event-driven" is not a specification, so the model fixes the
 following, all statically sized to keep RAM a compile-time constant (§5.3):
 
@@ -1346,7 +1361,9 @@ it, for the shortest possible span, masking exactly the interrupts that could ra
 cell counter : u32 = 0
 
 on tick.elapsed     { counter += 1 }        // compiler: this access needs the ceiling section
-every 1s            { let c = counter; counter = 0; report(c) }
+every 1s            { let c = 0
+                      atomic { c = counter  counter = 0 }   // read-and-reset: ONE atomic step
+                      report(c) }
 ```
 
 The programmer writes neither locks nor interrupt masks. Because the access set is fully static,
@@ -1376,8 +1393,10 @@ whole point. So:
 
 Each device **declares its own safe state** (`safe_state = off` for a motor, `= open` for a relief
 valve, `= sleep` for a sensor). On an unrecovered fault, the Layer-3 handler can **drive all devices
-to their safe states before deciding what to do next**. The post-safe-state policy is **declarable**:
-`panic-and-reset` vs. `transition-to-safe-state-and-hold`, per program and overridable per device.
+to their safe states before deciding what to do next**. The post-safe-state policy is **declarable**
+(implemented as the program item `safe_policy = hold | reset`, audit A6: `hold` parks in the safe
+state busy-feeding the watchdog; `reset` latches the fault record in `.noinit` and reboots via
+SYSRESETREQ); per-device overrides are a future refinement.
 Safe-state is a first-class part of a device type precisely because "what is safe" is device
 knowledge (a motor off is safe; a valve *open* may be the safe one), not something a generic fault
 handler can infer.
@@ -1898,7 +1917,9 @@ the leaf `gpio` and `timer` device types; the atomicity construct (§5.5); SIR +
 (D16/D13) correctly pulled forward because blink-on-metal needs them: a **minimal pin/pad model**
 (pad mux, pull, direction) with **duplicate pin ownership a compile error**, and a **structured
 trace ring buffer** (fault code, handler/device/event id, tick timestamp; text rendered host-side,
-no on-device strings, §4.3). The identical program runs in sim and on the nRF52840, the LED blinks,
+no on-device strings, §4.3 — status, audit C7: the `.noinit` fault RECORD and its boot-time decode
+shipped with P8-A6; the on-metal ring itself is P8-E4). The identical program runs in sim and on
+the nRF52840, the LED blinks,
 the button reaction shares one `cell` with the timer without a manual critical section, and a forced
 fault shows up as a decoded trace record.
 
