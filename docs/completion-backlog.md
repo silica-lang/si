@@ -611,10 +611,12 @@ Baseline re-verified at P8 iteration 0: `metal_vs_sim.sh` PASS (`1 0 1 0 1 0 1` 
 sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 0 above.
 
 ### Cluster P8-A — soundness of existing claims
-- [ ] A1 Typestate branch meet (C1): snapshot `device_states` per match arm, join by
-      intersection incl. fall-through (`resolver/mod.rs:2385,1826`); diagnose
-      reaction-level `become` (silent no-op, `mod.rs:1682`); conditional `become` in op
-      bodies joins the same way (`lower.rs:238`). Tests: conditional-init repro.
+- [x] A1 Typestate branch meet (C1) — PR #105. Match arms (value + result) lower from a
+      pre-match typestate snapshot; post-match facts = intersection across arms. `become`
+      applied at its inlined position (static fact + runtime cell write in source order);
+      reaction-level `become` = compile error (was silent no-op); safe ops get an inline
+      context; establishable/validation walks nested arms + atomic. 5 new branch-meet
+      tests (audit repro incl.); Renode typestate_runtime.sh PASS.
 - [ ] A2 TIMER overrun catch-up (C2) `[metal]`: after `CC += period`, CAPTURE and
       advance CC by whole periods until it leads; skipped-tick counter
       (`c.rs:1966-1980`, `llvm.rs:905,1538`). New harness: forced-overrun recovery.
