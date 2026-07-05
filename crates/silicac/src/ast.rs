@@ -125,8 +125,18 @@ pub struct ProgramDef {
     pub items: Vec<ProgramItem>,
 }
 
+/// §5.6 post-safe-state policy (audit 2026-07-04 A6): what the system does
+/// after devices are driven safe — hold (default) or a full system reset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafePolicy {
+    Hold,
+    Reset,
+}
+
 #[derive(Debug, Clone)]
 pub enum ProgramItem {
+    /// `safe_policy = hold | reset` (§5.6, audit A6)
+    SafePolicy(SafePolicy, Span),
     /// `use <device-ident> as <local-ident>`
     UseDecl(UseDecl),
     /// `let <ident> = <expr>`

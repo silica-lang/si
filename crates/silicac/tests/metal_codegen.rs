@@ -915,3 +915,65 @@ fn sixty_four_bit_locals_keep_their_width() {
     let r = sir.reactions.iter().find(|r| r.locals.iter().any(|(n, _)| n == "t0")).expect("reaction with t0");
     assert!(r.locals.iter().any(|(n, t)| n == "t0" && matches!(t, silicac::sir::SirType::Instant)));
 }
+
+const SAFE_POLICY_PROG: &str = r#"
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+  t : thermostat at 0x4000_5000
+  wdt0 : wdt at 0x4001_0000 { config { timeout = 100ms } }
+}
+device thermostat {
+  regs { CTRL : reg32 at 0x00 access rw { enable: bit[0] }  TEMP : reg32 at 0x04 access ro {} }
+  states { idle, ready }
+  safe_state = idle
+  ops {
+    op power_on() -> () { CTRL.enable = 1  become ready }
+    op read() when ready -> u32 { return TEMP }
+    op safe() -> () { CTRL.enable = 0 }
+  }
+}
+program app {
+  use board demo as b
+  safe_policy = reset
+  let dev = b.t
+  cell ticks : u32 = 0
+  every 1000ms { dev.power_on() }
+  every 100ms { let v = dev.read()  ticks = ticks + 1 }
+}
+"#;
+
+#[test]
+fn layer3_and_guards_funnel_through_enter_safe_state() {
+    // Audit A6: every fault path funnels through __enter_safe_state — latch in
+    // .noinit, drive safe, apply the declared §5.6 policy.  The HardFault
+    // decoder no longer just halts ("safe-state drive is a later phase").
+    let sir = compile(SAFE_POLICY_PROG);
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
+    // The single entry point + .noinit latch + boot-time copy.
+    assert!(src.contains("static void __enter_safe_state(uint32_t kind"), "entry point:\n{src}");
+    assert!(src.contains("__attribute__((section(\".noinit\"))) static volatile uint32_t __latch_magic;"), "latch in .noinit:\n{src}");
+    assert!(src.contains("if (__latch_magic == 0x53414645UL) {"), "boot latch copy:\n{src}");
+    assert!(src.contains("__fault_prev_kind = __latch_kind"), "prev record copy:\n{src}");
+    // The HardFault decoder drives safe with the decoded record.
+    assert!(src.contains("__enter_safe_state(1U, __pc, __a, __site);"), "Layer 3 → safe:\n{src}");
+    // The typestate guard uses kind 2.
+    assert!(src.contains("__enter_safe_state(2U, 0U, 0U, 0U);"), "guard kind:\n{src}");
+    // safe_policy = reset → SYSRESETREQ.
+    assert!(src.contains("0xE000ED0CUL = 0x05FA0004UL"), "SYSRESETREQ:\n{src}");
+    // The linker script carries the NOLOAD .noinit section.
+    let ld = c::emit_linker_script(&sir).expect("ld");
+    assert!(ld.contains(".noinit (NOLOAD)"), "noinit section:\n{ld}");
+}
+
+#[test]
+fn hold_policy_keeps_feeding_a_declared_watchdog() {
+    // Audit A6 (F11): `hold` used to be defeated by the watchdog — the halt
+    // loop starved it and the system reset anyway.  With a declared watchdog,
+    // the hold loop must keep feeding it (self-timed, no wfi — the degraded
+    // world may have no live timer, §5.6/D05).
+    let src_hold = SAFE_POLICY_PROG.replace("safe_policy = reset", "safe_policy = hold");
+    let sir = compile(&src_hold);
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
+    assert!(src.contains("WDT KR: feed (hold)"), "hold must feed the watchdog:\n{src}");
+    assert!(!src.contains("0xE000ED0CUL = 0x05FA0004UL"), "hold must not reset:\n{src}");
+}

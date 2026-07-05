@@ -178,6 +178,10 @@ pub struct Resolver {
     /// and cross-yield frame members correctly (64-bit locals used to be
     /// silently truncated to 32 bits).
     local_types: HashMap<String, SirType>,
+    /// §5.6 (audit A6): a `safe_policy` declaration was seen (duplicates error).
+    saw_safe_policy: bool,
+    /// §5.6 (audit A6): the declared post-safe-state policy (default Hold).
+    safe_policy: SirSafePolicy,
     /// §4.1/D07 persistent typestate (audit #35 P2-2): device id → the state
     /// established during `on sys.start` (the boot-time, runs-first state writer).
     /// Non-`sys.start` reactions are seeded with this instead of starting from the
@@ -270,6 +274,8 @@ impl Resolver {
             op_result: Vec::new(),
             device_states: HashMap::new(),
             local_types: HashMap::new(),
+            saw_safe_policy: false,
+            safe_policy: SirSafePolicy::default(),
             persistent_states: HashMap::new(),
             inlining: Vec::new(),
             pending_match_code: None,
@@ -362,6 +368,7 @@ impl Resolver {
             Ok(SirModule {
                 reactions,
                 vars,
+                safe_policy: self.safe_policy,
                 devices: self.devices,
                 events: self.events,
                 cells: self.cells,
@@ -398,6 +405,17 @@ impl Resolver {
         // First pass: declarations.
         for item in &prog.items {
             match item {
+                ProgramItem::SafePolicy(policy, span) => {
+                    // §5.6 (audit A6): program-level post-safe-state policy.
+                    if self.saw_safe_policy {
+                        self.err(*span, "duplicate `safe_policy` declaration (§5.6)");
+                    }
+                    self.saw_safe_policy = true;
+                    self.safe_policy = match policy {
+                        SafePolicy::Hold => SirSafePolicy::Hold,
+                        SafePolicy::Reset => SirSafePolicy::Reset,
+                    };
+                }
                 ProgramItem::UseDecl(u) => self.resolve_use(u, &mut scope),
                 ProgramItem::LetDecl(l) => {
                     // A `let` whose initialiser names a board pin / device instance

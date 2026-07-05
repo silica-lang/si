@@ -478,9 +478,18 @@ impl LlvmBackend {
                 .any(|r| crate::backend::c::any_stmt(&r.body, &|s| matches!(s, SirStmt::DriveSafe)));
             let has_arith_trap = module.reactions.iter().any(|r| stmts_have_arith_trap(&r.body))
                 || module.safe_seqs.iter().any(|sq| stmts_have_arith_trap(&sq.body));
-            if has_safe_disp || has_drive_safe || has_arith_trap {
-                self.emit_drive_safe_fn(module);
+            // Audit A6: the HardFault decoder always calls
+            // `@__enter_safe_state` → `@__drive_safe`, so both (and the
+            // `.noinit` fault latch) are always emitted on metal.
+            let _ = (has_safe_disp, has_drive_safe);
+            self.emit_drive_safe_fn(module);
+            for f in ["magic", "kind", "pc", "addr", "site"] {
+                self.globals.push_str(&format!("@__latch_{} = global i32 0, section \".noinit\"\n", f));
             }
+            for f in ["kind", "pc", "addr", "site"] {
+                self.globals.push_str(&format!("@__fault_prev_{} = global i32 0\n", f));
+            }
+            self.emit_enter_safe_state_fn(module);
             if has_arith_trap {
                 self.emit_overflow_trap_fn();
             }
@@ -655,7 +664,7 @@ impl LlvmBackend {
                 self.inst("ret void ; skip/escalate this activation");
             }
             SirDisposition::Safe => {
-                self.emit_drive_safe_and_halt("poll/await fault → safe (§5.6)");
+                self.emit_drive_safe_and_halt(4, "poll/await fault → safe (§5.6)");
             }
         }
     }
@@ -750,6 +759,27 @@ impl LlvmBackend {
         // .data (flash LMA → RAM VMA) + .bss zero.
         self.emit_init_loop("_sdata", "_edata", Some("_sidata"));
         self.emit_init_loop("_sbss", "_ebss", None);
+
+        // §5.6 (audit A6): consult the .noinit fault latch from the previous
+        // boot — copy into the zeroed prev-record and clear the magic.
+        {
+            let m = self.fresh();
+            self.inst(&format!("{} = load volatile i32, ptr @__latch_magic", m));
+            let valid = self.fresh();
+            self.inst(&format!("{} = icmp eq i32 {}, 1396786757", valid, m));
+            let copy = self.fresh_label("latchcopy");
+            let skip = self.fresh_label("latchskip");
+            self.inst(&format!("br i1 {}, label %{}, label %{}", valid, copy, skip));
+            self.label(&copy);
+            for f in ["kind", "pc", "addr", "site"] {
+                let v = self.fresh();
+                self.inst(&format!("{} = load volatile i32, ptr @__latch_{}", v, f));
+                self.inst(&format!("store volatile i32 {}, ptr @__fault_prev_{}", v, f));
+            }
+            self.inst("store volatile i32 0, ptr @__latch_magic");
+            self.inst(&format!("br label %{}", skip));
+            self.label(&skip);
+        }
 
         // Enable the FPU (CPACR CP10/CP11) before any float instruction (§4.3,
         // P6-8) — an FP op UsageFaults on Cortex-M4F otherwise.
@@ -1569,7 +1599,7 @@ impl LlvmBackend {
             }
             SirDisposition::Safe => {
                 // Drive every device to its safe state, then hold (P5-2).
-                self.emit_drive_safe_and_halt("safe disposition → halt (§5.6)");
+                self.emit_drive_safe_and_halt(4, "safe disposition → halt (§5.6)");
             }
         }
     }
@@ -1946,10 +1976,19 @@ impl LlvmBackend {
         self.inst(&format!("br label %{}", record));
         self.label(&record);
         self.inst("store volatile i32 1, ptr @__fault_pending");
+        // Audit A6 (was: "safe-state drive is a later phase"): drive devices
+        // safe + apply the §5.6 policy, with the decoded record in the latch.
+        let lp = self.fresh();
+        self.inst(&format!("{} = load volatile i32, ptr @__fault_pc", lp));
+        let la = self.fresh();
+        self.inst(&format!("{} = load volatile i32, ptr @__fault_addr", la));
+        let ls = self.fresh();
+        self.inst(&format!("{} = load volatile i32, ptr @__fault_site", ls));
+        self.inst(&format!("call void @__enter_safe_state(i32 1, i32 {}, i32 {}, i32 {}) ; Layer 3 → safe (audit A6)", lp, la, ls));
         let halt = self.fresh_label("fhalt");
         self.inst(&format!("br label %{}", halt));
         self.label(&halt);
-        self.m_asm("wfi", "halt; safe-state drive is a later phase (§5.6)");
+        self.m_asm("wfi", "unreachable (entry point never returns)");
         self.inst(&format!("br label %{}", halt));
         // The decoder proper takes the exception-frame pointer; the HardFault
         // vector target is a naked trampoline (P7-4b) that recovers the active
@@ -2097,7 +2136,7 @@ impl LlvmBackend {
             // signposted system-integrity fault.
             SirStmt::DriveSafe => {
                 if self.target == Target::MetalNrf52840 {
-                    self.emit_drive_safe_and_halt("typestate guard → halt (§4.1/D07)");
+                    self.emit_drive_safe_and_halt(2, "typestate guard → halt (§4.1/D07)");
                     self.terminated = true;
                 } else {
                     self.inst("; drive_safe (host): system-integrity fault (§4.1/D07)");
@@ -2580,14 +2619,83 @@ impl LlvmBackend {
     /// (so no reaction runs during/after the safe writes), run `@__drive_safe`,
     /// then spin in `wfi` forever.  Ends the current block in a self-loop; the
     /// caller decides whether the wider statement stream is terminated.
-    fn emit_drive_safe_and_halt(&mut self, comment: &str) {
-        self.m_asm("cpsid i", comment);
-        self.inst("call void @__drive_safe()");
+    fn emit_drive_safe_and_halt(&mut self, kind: u32, comment: &str) {
+        // §5.6 (audit A6): every fault path funnels through the single entry
+        // point (latch → drive → declared policy).  The trailing loop is dead
+        // (the entry never returns) but keeps callers' block shape valid.
+        self.inst(&format!("call void @__enter_safe_state(i32 {}, i32 0, i32 0, i32 0) ; {}", kind, comment));
         let halt = self.fresh_label("safehalt");
         self.inst(&format!("br label %{}", halt));
         self.label(&halt);
-        self.m_asm("wfi", "hold in safe state (§4.3/§5.6)");
+        self.m_asm("wfi", "unreachable (entry point never returns)");
         self.inst(&format!("br label %{}", halt));
+    }
+
+    /// §5.6 (audit 2026-07-04 A6): `@__enter_safe_state(kind, pc, addr, site)` —
+    /// latch the fault in `.noinit`, drive devices safe, apply the declared
+    /// post-safe policy.  Kinds: 1 HardFault, 2 typestate guard, 3 overflow
+    /// trap, 4 safe disposition, 5 event overflow.  Mirrors the C helper.
+    fn emit_enter_safe_state_fn(&mut self, module: &SirModule) {
+        self.body.clear();
+        self.allocas.clear();
+        self.m_asm("cpsid i", "no further reactions (§5.6)");
+        for f in ["kind", "pc", "addr", "site"] {
+            self.inst(&format!("store volatile i32 %{}, ptr @__latch_{}", f, f));
+        }
+        self.inst("store volatile i32 1396786757, ptr @__latch_magic ; 0x53414645 \"SAFE\"");
+        self.m_asm("dsb 0xf", "latch committed before the drive");
+        self.inst("call void @__drive_safe()");
+        match module.safe_policy {
+            SirSafePolicy::Reset => {
+                self.m_asm("dsb 0xf", "safe writes committed before reset");
+                let p = self.fresh();
+                self.inst(&format!("{} = inttoptr i64 3758157068 to ptr", p)); // 0xE000ED0C
+                self.inst(&format!("store volatile i32 100270084, ptr {} ; SCB AIRCR SYSRESETREQ (safe_policy = reset)", p));
+                let spin = self.fresh_label("resetspin");
+                self.inst(&format!("br label %{}", spin));
+                self.label(&spin);
+                self.inst(&format!("br label %{}", spin));
+            }
+            SirSafePolicy::Hold => {
+                let wdt_kr = module
+                    .watchdog_device
+                    .and_then(|wdt| self.device_regs.get(&wdt).and_then(|r| r.get("KR")).copied());
+                let hold = self.fresh_label("holdloop");
+                if let Some(kr) = wdt_kr {
+                    // Feed on a self-timed spin, no `wfi`: the degraded world
+                    // may have no live timer left to wake us (§5.6/D05), and
+                    // hold is terminal.  ~10k spins ≈ sub-ms at 64 MHz.
+                    let p = self.fresh();
+                    self.inst(&format!("{} = inttoptr i64 {} to ptr", p, kr));
+                    let cnt = self.fresh();
+                    self.inst(&format!("{} = alloca i32", cnt));
+                    let spin = self.fresh_label("holdspin");
+                    self.inst(&format!("br label %{}", hold));
+                    self.label(&hold);
+                    self.inst(&format!("store volatile i32 43690, ptr {} ; WDT KR feed — hold means HOLD (audit A6)", p));
+                    self.inst(&format!("store volatile i32 0, ptr {}", cnt));
+                    self.inst(&format!("br label %{}", spin));
+                    self.label(&spin);
+                    let i0 = self.fresh();
+                    self.inst(&format!("{} = load volatile i32, ptr {}", i0, cnt));
+                    let i1 = self.fresh();
+                    self.inst(&format!("{} = add i32 {}, 1", i1, i0));
+                    self.inst(&format!("store volatile i32 {}, ptr {}", i1, cnt));
+                    let more = self.fresh();
+                    self.inst(&format!("{} = icmp ult i32 {}, 10000", more, i1));
+                    self.inst(&format!("br i1 {}, label %{}, label %{}", more, spin, hold));
+                } else {
+                    self.inst(&format!("br label %{}", hold));
+                    self.label(&hold);
+                    self.m_asm("wfi", "hold in safe state (§5.6)");
+                    self.inst(&format!("br label %{}", hold));
+                }
+            }
+        }
+        self.functions.push_str("define void @__enter_safe_state(i32 %kind, i32 %pc, i32 %addr, i32 %site) {\nentry:\n");
+        self.functions.push_str(&self.body);
+        self.functions.push_str("}\n\n");
+        self.body.clear();
     }
 
     /// `@__drive_safe` (§5.6, P5-2): drive every device with a declared safe
@@ -2627,7 +2735,7 @@ impl LlvmBackend {
     fn emit_overflow_trap_fn(&mut self) {
         self.body.clear();
         self.allocas.clear();
-        self.emit_drive_safe_and_halt("overflow → halt (§4.3/SIL-004)");
+        self.emit_drive_safe_and_halt(3, "overflow → halt (§4.3/SIL-004)");
         self.functions.push_str("define void @__silica_overflow_trap() {\nentry:\n");
         self.functions.push_str(&self.allocas);
         self.functions.push_str(&self.body);

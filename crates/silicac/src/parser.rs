@@ -153,9 +153,29 @@ impl Parser {
             Some(Token::KwCell) => Ok(ProgramItem::CellDecl(self.parse_cell()?)),
             Some(Token::KwOn) => Ok(ProgramItem::Reaction(self.parse_reaction()?)),
             Some(Token::KwEvery) => Ok(ProgramItem::Reaction(self.parse_reaction()?)),
+            // §5.6 (audit A6): `safe_policy = hold | reset` — the program-level
+            // post-safe-state policy.
+            Some(Token::Ident(s)) if s == "safe_policy" => {
+                let start = self.current_span().start;
+                self.advance();
+                self.eat(&Token::Eq)?;
+                let v = self.eat_ident()?;
+                let end = self.prev_span().end;
+                let policy = match v.name.as_str() {
+                    "hold" => SafePolicy::Hold,
+                    "reset" => SafePolicy::Reset,
+                    other => {
+                        return Err(ParseError {
+                            span: v.span,
+                            msg: format!("safe_policy must be `hold` or `reset`, got `{other}` (§5.6)"),
+                        })
+                    }
+                };
+                Ok(ProgramItem::SafePolicy(policy, Span::new(start, end)))
+            }
             other => Err(ParseError {
                 span: self.current_span(),
-                msg: format!("expected program item (use/let/cell/on/every), got {:?}", other),
+                msg: format!("expected program item (use/let/cell/on/every/safe_policy), got {:?}", other),
             }),
         }
     }

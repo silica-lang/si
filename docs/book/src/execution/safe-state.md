@@ -102,3 +102,10 @@ scheduler, like the critical sections of [atomicity](atomicity.md). (Full exampl
 > **Remaining:** it requires a declared watchdog (the reset path); non-yielding reactions are
 > bounded by ISR run-to-completion (no mid-handler check); resolution is the 1 ms TIMER2 tick.
 > Windowed and multi-stage watchdogs are deferred-not-foreclosed.
+
+> **Status (audit A6).** Implemented on both metal backends: the Layer-3 HardFault
+> path drives every device safe (it previously recorded and halted), the post-safe
+> policy is declarable per program (`safe_policy = hold | reset`, default `hold` —
+> which keeps a declared watchdog fed so hold is not defeated by a reset), and the
+> fault record is latched in `.noinit` RAM and surfaced as `__fault_prev_*` after a
+> reboot.  Gated in Renode by `harness/safe_policy.sh` on both backends.

@@ -1541,3 +1541,22 @@ fn metal_every_enabled_irq_line_has_a_priority_store() {
     }
     assert_no_c_isms(&ll);
 }
+
+#[test]
+fn metal_enter_safe_state_latches_and_applies_the_policy() {
+    // Audit A6 — LLVM mirror: @__enter_safe_state latches to .noinit, the
+    // HardFault decoder calls it with the decoded record, boot copies a valid
+    // latch, and the (default) hold policy parks.
+    let m = module(
+        vec![cell("n", SirType::U32, 0)],
+        vec![SirStmt::Assign { target: SirPlace::Var("n".into()), value: SirExpr::U64(1) }],
+    );
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    assert!(ll.contains("define void @__enter_safe_state(i32 %kind, i32 %pc, i32 %addr, i32 %site)"), "entry point:\n{}", ll);
+    assert!(ll.contains("@__latch_magic = global i32 0, section \".noinit\""), "latch in .noinit:\n{}", ll);
+    assert!(ll.contains("call void @__enter_safe_state(i32 1, "), "Layer 3 → safe:\n{}", ll);
+    // Boot copy compares against the same "SAFE" magic C uses (0x53414645).
+    assert!(ll.contains("icmp eq i32") && ll.contains("1396786757"), "boot latch check:\n{}", ll);
+    assert!(ll.contains("store volatile i32 1396786757, ptr @__latch_magic"), "latch arm:\n{}", ll);
+    assert_no_c_isms(&ll);
+}

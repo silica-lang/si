@@ -1,0 +1,39 @@
+// Post-safe-state policy + .noinit fault latch (audit 2026-07-04 A6, §5.6).
+//
+// The 100 ms `read()` fires before the 1 s `power_on()`, so its runtime
+// typestate guard trips on the very first tick: devices are driven to their
+// declared safe states and the fault (kind 2 = typestate guard) is latched in
+// `.noinit` RAM — which survives reset.  With `safe_policy = reset` the system
+// then issues SYSRESETREQ; the next boot copies the latch into the nm-readable
+// `__fault_prev_*` record.  With `hold` (the default, derived by the harness)
+// the system parks in the safe state and — new in A6 — KEEPS FEEDING the
+// watchdog, so "hold" is no longer defeated by a watchdog reset.
+//
+//   silicac --sim examples/safe_policy_nrf52840.si
+//   RENODE=… ./harness/safe_policy.sh              # C backend
+//   RENODE=… BUILD=llvm ./harness/safe_policy.sh   # LLVM backend
+//
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+  t : thermostat at 0x4000_5000
+  wdt0 : wdt at 0x4001_0000 { config { timeout = 100ms } }
+}
+device thermostat {
+  regs { CTRL : reg32 at 0x00 access rw { enable: bit[0] }  TEMP : reg32 at 0x04 access ro {} }
+  states { idle, ready }
+  safe_state = idle
+  ops {
+    op power_on() -> () { CTRL.enable = 1  become ready }
+    op read() when ready -> u32 { return TEMP }
+    op safe() -> () { CTRL.enable = 0 }
+  }
+}
+program app {
+  use board demo as b
+  safe_policy = reset
+  let dev = b.t
+  cell ticks : u32 = 0
+  every 1000ms { dev.power_on() }
+  every 100ms { let v = dev.read()  ticks = ticks + 1 }
+}
+sim app_sim for app { run until 350ms }
