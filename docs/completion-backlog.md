@@ -682,8 +682,11 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       icmp slt, sim mask+sign-extend i64 (the t<0 three-way divergence closed); sim
       signed casts sign-extend; C/-LLVM init emission fixed (LLVM's was invalid IR).
       +6 tests/signed.rs +1 canary; NEW harness/signed_cmp.sh **Renode PASS** C+llvm.
-- [ ] A12 Duplicate-definition diagnostics (H12): cells/lets/devices/boards/interfaces/
-      ops (`mod.rs:135,305`); key vars by unique id (kills the u8/u32 trap-width repro).
+- [x] A12 Duplicate-definition diagnostics (H12) — PR #117. Spanned duplicate errors:
+      program names (cells/lets/use aliases, one namespace), device/interface/board
+      defs, per-device ops + states, board instances. Kills the verified width-confusion
+      repro (dup u8 cell checked at u32 width → no trap). Caught 2 real collisions in
+      the test corpus. (Var id-keying folded into D3/D4 — duplicates now can't exist.)
 - [ ] A13 Shared-register RMW protection (H4) `[metal]`: device register file as
       implicit cell in ceiling analysis, and/or OUTSET/OUTCLR lowering for nRF GPIO;
       typestate cell (`__dev*_state`) joins the graph.
