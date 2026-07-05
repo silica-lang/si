@@ -154,7 +154,14 @@ impl Resolver {
             ExprKind::Cast(_, ty) => resolve_type_expr(ty),
             ExprKind::Try(inner) => self.expr_sirtype(inner, scope),
             ExprKind::Neg(inner) => self.expr_sirtype(inner, scope), // audit A11
-            ExprKind::BinOp { lhs, .. } => self.expr_sirtype(lhs, scope),
+            // Audit D3: the result type is the JOIN of both sides (wider Int
+            // wins; a fixed side wins over a bare literal side) — lhs-only
+            // typing missized `let x = a_u8 + b_u32` locals to 8 bits.
+            ExprKind::BinOp { lhs, rhs, .. } => {
+                let l = self.expr_sirtype(lhs, scope);
+                let r = self.expr_sirtype(rhs, scope);
+                join_sirtypes(l, r)
+            }
             ExprKind::FixedLit(..) => SirType::Fixed { int_bits: 16, frac_bits: 16, signed: true },
             // A composed-device op call adopts the op's declared return type — so
             // `let t = sensor.read_temp_c()` is `fixed<…>`, not the default u32.
@@ -246,7 +253,15 @@ impl Resolver {
                 for a in args {
                     let _ = self.value_type(a, scope);
                 }
-                ValType::Flexible
+                // Audit D3: a call's type is KNOWN (op/fn declared return
+                // type) — `Flexible` here exempted op results from every
+                // width/sign check downstream.  now() stays flexible (instant
+                // math has its own §4.5 kind system).
+                if is_now_call(callee) {
+                    ValType::Flexible
+                } else {
+                    sirtype_valtype(&self.expr_sirtype(expr, scope))
+                }
             }
             ExprKind::Field(base, _) => {
                 let _ = self.value_type(base, scope);

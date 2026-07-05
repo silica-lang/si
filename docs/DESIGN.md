@@ -1700,7 +1700,14 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > recursion); the remaining catalogue grows opportunistically.  **Parser recovery (audit D2):**
 > the parser accumulates every diagnostic in one run, synchronizing to the next top-level item
 > keyword after an error — one broken device no longer hides the rest of the file (the strict
-> single-error entry remains for embedding).
+> single-error entry remains for embedding).  **Typed-expression unification (audit D3):**
+> one inference chain types every expression — binary operations JOIN both operand sides (the
+> lhs-only rule missized `let x = a_u8 + b_u64` frame slots to 8 bits), op/fn calls carry their
+> declared return types into every width/sign check (the `Flexible` escape valve no longer
+> exempts them), and unannotated `let` bindings size from the checked value type while pure
+> literals keep width-from-value inference (so `let t = byte + 200` still traps at 8 bits).
+> Residual: the resolver's save/restore arithmetic-context state is folded into the D4 refactor
+> batch.
 
 ### 7.2 Graph-aware debug info
 

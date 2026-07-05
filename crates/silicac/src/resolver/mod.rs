@@ -2002,13 +2002,27 @@ impl Resolver {
                         ann
                     }
                     None => time_kind_sirtype(tk).unwrap_or_else(|| {
-                        // Scope-aware inference picks up a fixed-point scale (§4.3
-                        // P0-3a); otherwise keep the existing literal inference.
-                        let scoped = self.expr_sirtype(&l.init, scope);
-                        if matches!(scoped, SirType::Fixed { .. }) {
-                            scoped
-                        } else {
-                            infer_type_from_expr(&l.init)
+                        // Audit D3: size the binding from the CHECKED value
+                        // type — which now types calls from declared returns
+                        // and joins both BinOp sides — so `let v = op()` is
+                        // the op's type and `let w = a_u8 + b_u64` is 64-bit.
+                        // Literals keep the width-from-value inference (so
+                        // `let t = byte + 200` still traps at 8 bits).
+                        match init_vt {
+                            ValType::Int { width, signed } => sirtype_from_width_sign(width, signed),
+                            ValType::Fixed { int_bits, frac_bits, signed } => {
+                                SirType::Fixed { int_bits, frac_bits, signed }
+                            }
+                            ValType::Literal | ValType::Flexible => {
+                                // Scope-aware inference picks up a fixed scale
+                                // (§4.3 P0-3a); otherwise the literal inference.
+                                let scoped = self.expr_sirtype(&l.init, scope);
+                                if matches!(scoped, SirType::Fixed { .. }) {
+                                    scoped
+                                } else {
+                                    infer_type_from_expr(&l.init)
+                                }
+                            }
                         }
                     }),
                 };
