@@ -723,10 +723,13 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       boundary documented. NEW harness/poll_time.sh: 30 ms budget costs ~30 ms —
       heartbeat 121/150 on C AND llvm (old semantics stalled at ~10). poll_await +
       bus_parity + instant_frame re-PASS.
-- [ ] A19 Metal hardening batch (M10) `[metal]`: 64-bit await-condition tear guard;
-      linker `ALIGN(4)`; watchdog sub-ms `RLR=0` validation (`c.rs:2266`); default
-      handlers for vectors 4–10; resolve I²C SR fault bits from declared fields instead
-      of the hard-coded 0x1/0xE map (`c.rs:2335`).
+- [x] A19 Metal hardening batch (M10) `[metal]` — PR #124. Fault vectors → Layer-3
+      decoder + no null vector slots (both backends); linker ALIGN(4) around
+      .data/.bss markers; sub-ms watchdog timeouts rejected (std where >= 1ms +
+      backend belt); 64-bit cells in await conditions rejected (tick-ISR tear).
+      SR fault-bit resolution deferred to C3 (its real bodies delete the mechanism).
+      **Renode PASS**: metal_vs_sim (C+llvm), watchdog_reset, fault_decode_metal.
+      — **Cluster P8-A complete (19/19).**
 
 ### Cluster P8-B — the expressiveness floor (each preserves WCET/stack analyzability)
 - [ ] B1 `if`/`else` statement — lowers onto existing `SirStmt::If`; totality not
