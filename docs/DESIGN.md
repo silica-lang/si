@@ -1692,6 +1692,13 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > hand-built unprotected SIR module where seeds DO expose the lost update (proving the mode
 > explores real races).
 
+> **Status (audit D1, implemented).** Diagnostics are structured: `Diag { code (SIL-xxx where a
+> named design rule applies), severity, span, labels, help }`, rendered as rustc-style caret
+> excerpts by default and as JSON via `--error-format=json` (one object per diagnostic with
+> file/line/column/span/code/help — the agent-facing form).  Lex errors carry line:col like
+> every other stage.  Codes seeded on the named rules (SIL-003 buffer-by-reference, SIL-005
+> recursion); the remaining catalogue grows opportunistically.
+
 ### 7.2 Graph-aware debug info
 
 The debugging goal: debug info carries the **reactive graph + device state**, so an
