@@ -982,14 +982,31 @@ impl Resolver {
                     ));
                 }
             }
-            for stmt in &op.body.stmts {
-                if let Stmt::Become(state, span) = stmt {
-                    if !declared.contains(&state.name) {
-                        self.err(*span, format!(
-                            "`become {}` in op '{}', but device '{}' declares no such state (§4.1)",
-                            state.name, op.name.name, d.name.name
-                        ));
+            // Walk nested statements too — a `become` inside a `match` arm or
+            // an `atomic` block is validated the same as a top-level one
+            // (audit 2026-07-04 A1).
+            fn walk_becomes<'a>(stmts: &'a [Stmt], out: &mut Vec<(&'a str, Span)>) {
+                for stmt in stmts {
+                    match stmt {
+                        Stmt::Become(state, span) => out.push((&state.name, *span)),
+                        Stmt::Atomic(b, _) => walk_becomes(&b.stmts, out),
+                        Stmt::Match { arms, .. } => {
+                            for a in arms {
+                                walk_becomes(&a.body.stmts, out);
+                            }
+                        }
+                        _ => {}
                     }
+                }
+            }
+            let mut becomes = Vec::new();
+            walk_becomes(&op.body.stmts, &mut becomes);
+            for (state, span) in becomes {
+                if !declared.iter().any(|s| s == state) {
+                    self.err(span, format!(
+                        "`become {}` in op '{}', but device '{}' declares no such state (§4.1)",
+                        state, op.name.name, d.name.name
+                    ));
                 }
             }
         }
@@ -1094,7 +1111,10 @@ impl Resolver {
                     if let Some(root) = expr_root_ident(dev_expr) {
                         if let Some(Binding::Device(inst)) = scope.lookup(root).cloned() {
                             if let Some(op) = self.find_op(&inst.ty, &method.name) {
-                                if let Some(target) = op_become_target(op) {
+                                // All reachable targets, incl. conditional
+                                // `become`s in match arms (audit A1).
+                                let targets = op_become_targets(op);
+                                for target in targets {
                                     self.established_states.insert((inst.device, target));
                                 }
                             }
@@ -1679,7 +1699,30 @@ impl Resolver {
                     recheck_ns,
                 });
             }
-            Stmt::Become(_, _) => {} // typestate transition — later
+            Stmt::Become(state, span) => {
+                // §4.1/D07 — a typestate transition on the device whose op body
+                // is being inlined: record the static fact for the in-reaction
+                // proof and, when the device has a runtime state cell, emit the
+                // live write at the `become`'s actual position.  At reaction
+                // level there is no device to transition — a compile error
+                // (this was a silent no-op; audit 2026-07-04 A1).
+                if let Some((device, _)) = self.inlining.last().cloned() {
+                    self.device_states.insert(device, state.name.clone());
+                    if let Some((cell, states)) = self.device_state_cells.get(&device).cloned() {
+                        if let Some(idx) = states.iter().position(|s| s == &state.name) {
+                            out.push(SirStmt::Assign {
+                                target: SirPlace::Var(cell),
+                                value: SirExpr::U64(idx as u64),
+                            });
+                        }
+                    }
+                } else {
+                    self.err(
+                        *span,
+                        "`become` is only meaningful inside a device op body — a reaction has no device typestate to transition (§4.1/D07)",
+                    );
+                }
+            }
             Stmt::Return(expr, _) => {
                 // Inside an inlined op body, `return X` binds the op's result
                 // local; at the reaction top level it is a no-op.
@@ -1804,6 +1847,12 @@ impl Resolver {
         out.push(SirStmt::Assign { target: SirPlace::Var(m.clone()), value: scrut_val });
         out.push(SirStmt::Assign { target: SirPlace::Var(matched.clone()), value: SirExpr::U64(0) });
 
+        // §4.1/D07 (audit A1): a `become` inside an arm is *conditional* — each
+        // arm lowers from the pre-match typestate snapshot, and the post-match
+        // facts are the intersection across arms (only what every arm ends in
+        // survives).  Exhaustiveness (the required `_` arm) makes the meet sound.
+        let entry_states = self.device_states.clone();
+        let mut arm_states: Vec<HashMap<usize, String>> = Vec::new();
         let mut wildcard: Option<&MatchArm> = None;
         let mut seen_lits: Vec<u64> = Vec::new();
         for arm in arms {
@@ -1823,7 +1872,9 @@ impl Resolver {
                         Box::new(SirExpr::Load(m.clone())),
                         Box::new(self.lower_expr(lit, scope)),
                     );
+                    self.device_states = entry_states.clone();
                     let mut then = self.lower_block(&arm.body, scope, vars);
+                    arm_states.push(std::mem::take(&mut self.device_states));
                     then.push(SirStmt::Assign {
                         target: SirPlace::Var(matched.clone()),
                         value: SirExpr::U64(1),
@@ -1838,7 +1889,9 @@ impl Resolver {
             }
         }
         if let Some(arm) = wildcard {
+            self.device_states = entry_states.clone();
             let then = self.lower_block(&arm.body, scope, vars);
+            arm_states.push(std::mem::take(&mut self.device_states));
             let cond = SirExpr::BinOp(
                 SirBinOp::EqEq,
                 Box::new(SirExpr::Load(matched.clone())),
@@ -1846,6 +1899,7 @@ impl Resolver {
             );
             out.push(SirStmt::If { cond, then });
         }
+        self.device_states = meet_device_states(arm_states, entry_states);
     }
 
     /// Lower `match <dev>.<op>(…) { ok [v] => …, fault <code> => …, … }` (§4.4/D14):
@@ -1919,6 +1973,12 @@ impl Resolver {
         let matched = self.fresh("matched");
         out.push(SirStmt::Assign { target: SirPlace::Var(matched.clone()), value: SirExpr::U64(0) });
 
+        // §4.1/D07 (audit A1): the scrutinee op-call ran unconditionally (its
+        // typestate facts are already in `device_states`), but each arm body is
+        // conditional — snapshot here, meet across arms below.
+        let entry_states = self.device_states.clone();
+        let mut arm_states: Vec<HashMap<usize, String>> = Vec::new();
+
         // Exhaustiveness bookkeeping: every declared code + `ok` must be covered.
         let mut covered_ok = false;
         let mut covered: Vec<String> = Vec::new();
@@ -1950,7 +2010,9 @@ impl Resolver {
                         Box::new(SirExpr::Load(code.clone())),
                         Box::new(SirExpr::U64(0)),
                     );
+                    self.device_states = entry_states.clone();
                     let mut then = self.lower_block(&arm.body, scope, vars);
+                    arm_states.push(std::mem::take(&mut self.device_states));
                     then.push(SirStmt::Assign { target: SirPlace::Var(matched.clone()), value: SirExpr::U64(1) });
                     out.push(SirStmt::If { cond, then });
                     // Restore: put back the shadowed binding, or remove ours.
@@ -1974,7 +2036,9 @@ impl Resolver {
                         Box::new(SirExpr::Load(code.clone())),
                         Box::new(SirExpr::U64((idx + 1) as u64)),
                     );
+                    self.device_states = entry_states.clone();
                     let mut then = self.lower_block(&arm.body, scope, vars);
+                    arm_states.push(std::mem::take(&mut self.device_states));
                     then.push(SirStmt::Assign { target: SirPlace::Var(matched.clone()), value: SirExpr::U64(1) });
                     out.push(SirStmt::If { cond, then });
                 }
@@ -2000,7 +2064,9 @@ impl Resolver {
             }
         }
         if let Some(arm) = wildcard {
+            self.device_states = entry_states.clone();
             let then = self.lower_block(&arm.body, scope, vars);
+            arm_states.push(std::mem::take(&mut self.device_states));
             let cond = SirExpr::BinOp(
                 SirBinOp::EqEq,
                 Box::new(SirExpr::Load(matched.clone())),
@@ -2008,6 +2074,7 @@ impl Resolver {
             );
             out.push(SirStmt::If { cond, then });
         }
+        self.device_states = meet_device_states(arm_states, entry_states);
     }
 
     /// If `expr` is a direct device-instance op call (`<dev>.<op>(…)`), resolve
@@ -2378,21 +2445,11 @@ impl Resolver {
                 }
             }
         }
-        // Apply this op's typestate transition, if it ends by `become`-ing a
-        // state — both statically (for the in-reaction proof) and, when the
-        // device has a runtime state cell, as a live write (so a later reaction's
-        // guard sees the established state).  §4.1/D07, audit P3-3.
-        if let Some(target) = op_become_target(&op) {
-            self.device_states.insert(inst.device, target.clone());
-            if let Some((cell, states)) = self.device_state_cells.get(&inst.device).cloned() {
-                if let Some(idx) = states.iter().position(|s| s == &target) {
-                    out.push(SirStmt::Assign {
-                        target: SirPlace::Var(cell),
-                        value: SirExpr::U64(idx as u64),
-                    });
-                }
-            }
-        }
+        // The op's typestate transition is applied by its inlined `become`
+        // statements (see `Stmt::Become` in `lower_stmt`): the static fact and
+        // the runtime state-cell write land at the `become`'s actual position,
+        // and a `become` under a `match` joins by intersection across arms
+        // rather than being treated as unconditional (audit 2026-07-04 A1).
         if args.len() != op.params.len() {
             self.err(span, format!("op '{}' takes {} arg(s), got {}", op_name, op.params.len(), args.len()));
             return SirExpr::U64(0);
@@ -2510,9 +2567,16 @@ impl Resolver {
             inner.insert(&name, Binding::Reg(ri));
         }
         let mut body = Vec::new();
+        // Lower with the device on the inline path so a `become` in the safe op
+        // resolves to this device — but outside any reaction, so the static
+        // typestate facts it establishes must not leak: save/restore (audit A1).
+        let saved_states = std::mem::take(&mut self.device_states);
+        self.inlining.push((device, "safe".to_string()));
         for stmt in &op.body.stmts {
             self.lower_stmt(stmt, &mut inner, &[], &mut body);
         }
+        self.inlining.pop();
+        self.device_states = saved_states;
         // §5.6: a safe op must not yield even *indirectly* (via a yielding sub-op
         // that lowered to a bus transaction).
         if body_yields(&body) {
