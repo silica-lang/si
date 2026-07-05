@@ -754,7 +754,10 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       statement (ops keep straight-line returns — flag-wrap would break §5.2
       segmentation), callable from reactions + op bodies. +7 tests; sim 20/90 ≡
       Renode 0x5A live. (Inline caching → D4.)
-- [ ] B5 Fixed-size arrays + non-scalar container element types.
+- [x] B5 `array<T, N>` — PR #129. Element-typed (1–8-byte scalars; u64 verified),
+      bounds-guarded get/set/len (OOB = defined 0/no-op, buffer-consistent until D6),
+      RAM-budgeted, in the A13 concurrency graph, all three consumers (LLVM OOB
+      store is a true no-op via double select). +5 tests; sim avg=25 ≡ Renode 0x19.
 - [ ] B6 `transfer(addr, tx: buffer, rx: buffer)` block-bus primitive (SIL-003) on the
       i2c/spi interfaces + backends; per-register ops become sugar over it.
 
