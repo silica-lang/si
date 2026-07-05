@@ -44,6 +44,11 @@ pub struct CBackend {
     /// timeout (§3.2) inside it routes to the right Layer-2 terminal.  None
     /// outside a reaction body.
     current_disposition: Option<SirDisposition>,
+    /// Active `Critical` nesting depth (audit A2): early-exit disposition
+    /// terminals emitted inside a critical must restore BASEPRI to the
+    /// outermost saved baseline (`__bp_saved_0`) before leaving the reaction,
+    /// or the raised mask leaks and permanently silences the masked IRQs.
+    critical_depth: usize,
     /// Distinct width-checked-arithmetic shapes used in the module (§4.3); each
     /// gets a `static inline` helper emitted once in the preamble.
     arith_combos: HashSet<(SirArithOp, OverflowMode, u8, bool)>,
@@ -82,6 +87,7 @@ impl CBackend {
             frame_vars: HashSet::new(),
             frame_name: None,
             current_disposition: None,
+            critical_depth: 0,
             arith_combos: HashSet::new(),
             fixed_combos: HashSet::new(),
             ring_info: HashMap::new(),
@@ -680,6 +686,9 @@ impl CBackend {
     /// Layer-2 disposition at a resumed segment's propagated fault (§4.4/§5.4),
     /// the frame-state counterpart of `emit_disposition_terminal`.
     fn emit_disposition_frame(&mut self, disp: SirDisposition, frame: &str, n: usize) {
+        if !matches!(disp, SirDisposition::Safe) {
+            self.emit_basepri_unwind(); // audit A2 — see emit_basepri_unwind
+        }
         match disp {
             SirDisposition::Retry { max } => {
                 // Re-run from segment 0 (re-kicks the first transaction) without
@@ -901,10 +910,25 @@ impl CBackend {
         out
     }
 
+    /// Audit A2: a disposition terminal that leaves the reaction from *inside*
+    /// an active critical section must first restore BASEPRI to the outermost
+    /// saved baseline — an early `return`/`continue` past the critical epilogue
+    /// would otherwise leak the raised mask and permanently silence every IRQ
+    /// at or below the ceiling (the TIMER stops, the scheduler dies).
+    fn emit_basepri_unwind(&mut self) {
+        if self.critical_depth > 0 {
+            self.line("__DMB();");
+            self.line("__set_BASEPRI(__bp_saved_0); /* unwind active criticals (audit A2) */");
+        }
+    }
+
     /// Emit the terminal control flow for a Layer-2 disposition inside the
     /// `if (__faulted)` block of a propagated bus fault (§4.4/§5.4), mirroring
     /// the simulator's `dispose`.
     fn emit_disposition_terminal(&mut self, disp: SirDisposition) {
+        if !matches!(disp, SirDisposition::Safe) {
+            self.emit_basepri_unwind(); // Safe halts and never returns — no unwind
+        }
         match disp {
             SirDisposition::Retry { max } => {
                 self.line(&format!("if (__retry < {}U) continue; /* retry */", max));
@@ -1139,21 +1163,24 @@ impl CBackend {
                     // ceiling so no cell-sharing reaction can preempt the access,
                     // then restore.  Masks exactly the racing interrupts.
                     let bp = self.basepri_byte(*ceiling);
+                    let depth = self.critical_depth;
                     self.line(&format!("{{ /* critical-section: raise to ceiling {} (BASEPRI 0x{:02x}) */", ceiling, bp));
                     self.indent += 1;
-                    self.line("uint32_t __bp_saved = __get_BASEPRI();");
+                    self.line(&format!("uint32_t __bp_saved_{depth} = __get_BASEPRI();"));
                     self.line(&format!("__set_BASEPRI(0x{:02x}U);", bp));
                     // §5.5: an ISB after `MSR BASEPRI` so the raised priority is in
                     // effect before the protected access (a DMB orders memory but
                     // does not guarantee the new mask is live for the next
                     // instructions — the RTIC pattern).
                     self.line("__ISB();");
+                    self.critical_depth += 1;
                     for s in body {
                         self.emit_stmt(s);
                     }
+                    self.critical_depth -= 1;
                     // Order the protected writes before lowering the mask.
                     self.line("__DMB();");
-                    self.line("__set_BASEPRI(__bp_saved);");
+                    self.line(&format!("__set_BASEPRI(__bp_saved_{depth});"));
                     self.indent -= 1;
                     self.line("}");
                 }
@@ -1900,6 +1927,13 @@ impl CBackend {
         // Layer-3 fault decoder: address-ownership table + HardFault handler.
         self.emit_fault_decoder(module);
 
+        // Audit A2: periods coalesced by the ISR overrun catch-up, observable
+        // via nm/debugger (the on-metal trace ring is P8-E4).
+        if needs_tick || timer.is_some() {
+            self.emit_newline();
+            self.line("static volatile uint32_t __si_ticks_skipped = 0U; /* overrun catch-up count (audit A2) */");
+        }
+
         // TIMER2 system-tick handler (P6-6, replaces SysTick): a 1 ms COMPARE that
         // maintains the `now()` wrap high word + ticks down `within` deadlines and
         // suspended awaits.  Firing every 1 ms it also wakes `wfi` for the watchdog
@@ -1915,10 +1949,17 @@ impl CBackend {
             self.indent += 1;
             self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 0U; /* clear EVENTS_COMPARE[0] */", evt0));
             self.line("__DSB();");
-            self.line(&format!(
-                "*(volatile uint32_t *)0x{:08x}UL = (*(volatile uint32_t *)0x{:08x}UL + {}UL); /* CC[0] += 1ms (re-arm) */",
-                cc0, cc0, TICK_PERIOD_US
-            ));
+            // Re-arm with overrun catch-up (audit A2): nRF COMPARE fires on
+            // *equality*, so a CC re-armed behind the live counter would stay
+            // silent until the 32-bit wrap (~71 min).  Capture the counter into
+            // this same CC (clobber-then-rewrite — no spare channel needed) and
+            // advance the schedule by whole periods until it leads.
+            let cap0 = TICK_TIMER_BASE + 0x040; // TASKS_CAPTURE[0]
+            self.line(&format!("{{ uint32_t __cc = *(volatile uint32_t *)0x{cc0:08x}UL + {TICK_PERIOD_US}UL;"));
+            self.line(&format!("  *(volatile uint32_t *)0x{cap0:08x}UL = 1UL; /* TASKS_CAPTURE[0]: CC[0] = live counter */"));
+            self.line(&format!("  uint32_t __cnt = *(volatile uint32_t *)0x{cc0:08x}UL;"));
+            self.line(&format!("  while ((int32_t)(__cc - __cnt) <= 0) {{ __cc += {TICK_PERIOD_US}UL; __si_ticks_skipped++; }}"));
+            self.line(&format!("  *(volatile uint32_t *)0x{cc0:08x}UL = __cc; /* CC[0] re-armed strictly ahead */ }}"));
             // now() 64-bit extension: sample the counter, bump the high word on a
             // 32-bit wrap (the 1 ms tick always catches the ~4295 s wrap).
             if module_uses_now(module) {
@@ -1970,10 +2011,16 @@ impl CBackend {
                 self.indent += 1;
                 self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 0U; /* clear EVENTS_COMPARE[{}] */", evt, idx));
                 self.line("__DSB();");
-                self.line(&format!(
-                    "*(volatile uint32_t *)0x{:08x}UL = (*(volatile uint32_t *)0x{:08x}UL + {}UL); /* CC[{}] += period (re-arm) */",
-                    cc, cc, ticks, idx
-                ));
+                // Re-arm with overrun catch-up (audit A2) — same technique as
+                // the TIMER2 tick: capture the live counter into this CC and
+                // advance the schedule by whole periods until it leads, else a
+                // late ISR strands the channel until the 32-bit wrap (~71 min).
+                let cap = TIMER_BASE + 0x040 + 4 * idx as u64; // TASKS_CAPTURE[idx]
+                self.line(&format!("{{ uint32_t __cc = *(volatile uint32_t *)0x{cc:08x}UL + {ticks}UL;"));
+                self.line(&format!("  *(volatile uint32_t *)0x{cap:08x}UL = 1UL; /* TASKS_CAPTURE[{idx}]: CC[{idx}] = live counter */"));
+                self.line(&format!("  uint32_t __cnt = *(volatile uint32_t *)0x{cc:08x}UL;"));
+                self.line(&format!("  while ((int32_t)(__cc - __cnt) <= 0) {{ __cc += {ticks}UL; __si_ticks_skipped++; }}"));
+                self.line(&format!("  *(volatile uint32_t *)0x{cc:08x}UL = __cc; /* CC[{idx}] re-armed strictly ahead */ }}"));
                 self.line(&format!("{}();", reaction_fn_name(*id)));
                 self.indent -= 1;
                 self.line("}");
@@ -2987,9 +3034,12 @@ pub fn timer_plan(module: &SirModule) -> Result<Option<TimerPlan>, String> {
         if ticks == 0 {
             return Err(format!("`every` period {} ns is shorter than one TIMER tick", ns));
         }
-        if ticks > u32::MAX as u64 {
+        // Bound at 2^31-1 (not 2^32-1): the ISR's overrun catch-up compares
+        // scheduled-vs-captured with signed 32-bit distance (audit A2), which is
+        // only well-defined while a period fits in i32 (~35.8 min at 1 µs).
+        if ticks > i32::MAX as u64 {
             return Err(format!(
-                "`every` period {} ns ({} ticks) exceeds the 32-bit TIMER counter (§4.5)",
+                "`every` period {} ns ({} ticks) exceeds the TIMER's signed 32-bit horizon (max ~35 min; §4.5, audit A2)",
                 ns, ticks
             ));
         }

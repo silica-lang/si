@@ -944,6 +944,21 @@ stale ticks is worse than skipping), and the overrun is observable via the trace
 *drift* (crystal tolerance, temperature) is a physical fact the type system does not pretend to
 remove (§1, D12); it surfaces as the bound on `instant` accuracy, not as a guarantee.
 
+> **Status (metal overrun catch-up — audit 2026-07-04 A2).** The nRF TIMER COMPARE fires on
+> *equality*, so a `CC += period` re-arm issued after the counter had already passed the new CC
+> went silent until the 32-bit wrap (~71.6 min at 1 µs). Both backends' TIMER1 (per-`every`) and
+> TIMER2 (1 ms tick) re-arms now capture the live counter (`TASKS_CAPTURE` onto the same CC —
+> clobber-then-rewrite, no spare channel) and advance the schedule by whole periods until it
+> strictly leads: missed periods **coalesce** per D15, counted in the nm-readable
+> `__si_ticks_skipped` (the on-metal trace ring is a follow-up, P8-E4). Periods are bounded at
+> i32 ticks (~35.8 min) so the signed catch-up distance is well-defined. Gate:
+> `harness/timer_overrun.sh` (C and `BUILD=llvm`) forces a ~100-period overrun and asserts
+> recovery. The same gate exposed and fixed a latent leak: an early-exit fault disposition
+> (skip/escalate/retry) from *inside* a critical section now restores BASEPRI to the outermost
+> saved baseline before leaving the reaction — it previously leaked the raised mask, silencing
+> the TIMER IRQs permanently. The host simulator cannot exhibit overrun (zero-time handlers) —
+> a documented §7.1 fidelity boundary.
+
 ### 4.6 Typed literals
 
 Literals carry units and are checked at use: `4K`/`512K`/`64M` (sizes), `115_200`/`16MHz` (rates),
