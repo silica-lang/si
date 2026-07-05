@@ -187,6 +187,16 @@ throughout the document; every snippet is meant to parse under it.
 > at the FIRST declaration's width while the second's binding was used, so a duplicate
 > `cell x : u8` never trapped (defeating SIL-004).  The check surfaced two real alias/cell
 > collisions in the existing test corpus.
+>
+> **Register files in the concurrency graph (audit 2026-07-04 A13).** The §5.5 ceiling analysis
+> treated *cells* as the only shared state; a read-modify-write register store raced any other
+> store to the same file unprotected — two reactions driving different pins of one GPIO `OUT`
+> register (the canonical blink+button shape, minus the shared cell) could lose a pin write,
+> invisibly to the serialized sim.  Each device instance's register file is now an implicit
+> shared resource: stored to by ≥ 2 reactions with at least one RMW ⇒ every storing statement
+> wraps in a priority-ceiling critical at the storers' max priority; single-owner ports stay
+> proven section-free, and `atomic {}` blocks take the register ceiling too.  (The generated
+> runtime typestate cell was already an ordinary `is_cell` var — now verified in-graph by test.)
 
 ### 3.2 A leaf device: `uart`
 

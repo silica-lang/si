@@ -88,6 +88,37 @@ pub(super) fn lower_regs(def: &DeviceDef) -> Vec<SirReg> {
 }
 
 /// Does any statement in `stmts` read or write the named cell?
+/// Audit A13: `(stores, rmw)` — does this statement store to device `d`'s
+/// register file, and is any such store a read-modify-write?  An unmasked RMW
+/// racing any other store to the same file loses updates (two reactions
+/// driving different pins of one GPIO `OUT` register was the canonical case),
+/// so the ceiling analysis treats each device's register file as an implicit
+/// shared resource.  Rw-field stores are classified RMW conservatively.
+pub(super) fn stmts_reg_store(stmts: &[SirStmt], d: usize) -> (bool, bool) {
+    let mut stores = false;
+    let mut rmw = false;
+    for st in stmts {
+        let (s, r) = stmt_reg_store(st, d);
+        stores |= s;
+        rmw |= r;
+    }
+    (stores, rmw)
+}
+
+pub(super) fn stmt_reg_store(stmt: &SirStmt, d: usize) -> (bool, bool) {
+    match stmt {
+        SirStmt::Assign { target: SirPlace::Reg { device, access, .. }, .. } if *device == d => {
+            (true, matches!(access, SirRegAccess::Rw))
+        }
+        SirStmt::RegWrite { device, writes, .. } if *device == d => {
+            (true, writes.iter().any(|(_, _, a, _)| matches!(a, SirRegAccess::Rw)))
+        }
+        SirStmt::If { then, .. } => stmts_reg_store(then, d),
+        SirStmt::Critical { body, .. } => stmts_reg_store(body, d),
+        _ => (false, false),
+    }
+}
+
 pub(super) fn stmts_touch_cell(stmts: &[SirStmt], cell: &str) -> bool {
     stmts.iter().any(|s| stmt_touches_cell(s, cell))
 }
