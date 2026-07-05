@@ -654,8 +654,13 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       latch survives reboot → nm-readable `__fault_prev_*`. NEW gate
       harness/safe_policy.sh **Renode PASS** C + llvm (hold: fed+latched+no-reboot;
       reset: prev_kind=2 across a real reboot) + 5 regression gates re-PASS.
-- [ ] A7 `now()` wrap seqlock (H6) `[metal]`: hi/lo/hi retry read + pending-wrap
-      inference (`c.rs:379-385`, `llvm.rs:2752`).
+- [x] A7 `now()` wrap seqlock (H6) `[metal]` — PR #112. Both backends: seqlock
+      (hi/capture-lo/re-check-hi, retry) + pending-wrap inference (`lo < __tick_last`
+      ⇒ +1 locally; tick re-converges). LLVM inline read hoisted into shared
+      `@__now_ns` w/ volatile loads. NEW gate harness/now_wrap.sh seeds the
+      post-wrap-pre-tick window — **Renode PASS** C + llvm, and verified
+      discriminating (pre-fix compiler fails with mono_bad=1). now_uptime,
+      instant_frame, deadline_reset re-PASS.
 - [ ] A8 `escalate` reaches Layer 3 (H5): latched fault record + drive-safe path instead
       of silent continue (`sim/mod.rs:831-838`, `c.rs:704-706`); docs updated.
 - [ ] A9 Front-end robustness (H10): checked mul/pow in duration/freq/fixed literal
