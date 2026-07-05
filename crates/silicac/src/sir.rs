@@ -29,6 +29,10 @@ pub struct SirModule {
     pub cells: Vec<CellInfo>,
     /// Scripted event injections from a `sim` block (§7.1).
     pub injections: Vec<SirInjection>,
+    /// §7.1 (audit E3): `expect <cond> at <t>` assertions — evaluated over the
+    /// cells at `at_ns`, AFTER same-instant reactions.  `span` locates the
+    /// source expectation for the failure diagnostic.
+    pub expectations: Vec<SirExpect>,
     /// Scripted Layer-3 fault injections from a `sim` block (§5.4).
     pub fault_injections: Vec<SirFaultInjection>,
     /// FIFO of fault codes to fail successive bus transactions with (each entry
@@ -224,6 +228,14 @@ pub struct SirEvent {
     pub device: usize,
     /// The pin index, for GPIO pin events.
     pub pin_index: Option<u8>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SirExpect {
+    pub at_ns: u64,
+    pub cond: SirExpr,
+    pub span_start: usize,
+    pub span_end: usize,
 }
 
 #[derive(Debug)]

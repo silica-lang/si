@@ -163,6 +163,8 @@ struct BoardContext {
     instances: HashMap<String, InstanceRef>,
     /// Whether this board's SoC declares an FPU (§4.1/§4.3), gating `float`.
     fpu: bool,
+    /// The program's cells (name → type), for sim `expect` conditions (audit E3).
+    cells: HashMap<String, SirType>,
 }
 
 // ─── Resolver ─────────────────────────────────────────────────────────────────
@@ -177,6 +179,8 @@ pub struct Resolver {
     boards: HashMap<String, BoardDef>,
     /// Device id → its resolved `needs` (`bus` → i2c0, `addr` → 0x76).
     instance_needs: HashMap<usize, HashMap<String, NeedVal>>,
+    /// §7.1 (audit E3): lowered sim expectations.
+    expectations: Vec<SirExpect>,
     /// Counter for fresh temporaries introduced by op inlining / `?`.
     tmp_counter: usize,
     /// Stack of result-locals for ops currently being inlined; `return X` in an
@@ -296,6 +300,7 @@ impl Resolver {
             interfaces: HashMap::new(),
             boards: HashMap::new(),
             instance_needs: HashMap::new(),
+            expectations: Vec::new(),
             tmp_counter: 0,
             op_result: Vec::new(),
             device_states: HashMap::new(),
@@ -579,6 +584,7 @@ impl Resolver {
                 events: self.events,
                 cells: self.cells,
                 injections: self.injections,
+                expectations: self.expectations,
                 fault_injections: self.fault_injections,
                 bus_fault_queue: self.bus_fault_queue,
                 safe_seqs: self.safe_seqs,
@@ -701,6 +707,9 @@ impl Resolver {
                     let init = self.lower_expr(&c.init, &scope);
                     self.restore_arith(saved);
                     scope.insert(&c.name.name, Binding::Cell(c.name.name.clone(), ty.clone()));
+                    if let Some(ctx) = self.board_ctx.as_mut() {
+                        ctx.cells.insert(c.name.name.clone(), ty.clone()); // audit E3
+                    }
                     vars.push(SirVar { name: c.name.name.clone(), ty, init, is_cell: true });
                 }
                 ProgramItem::Reaction(_) => {}
@@ -1187,7 +1196,7 @@ impl Resolver {
         let _ = use_span;
         let fpu = board.soc.as_ref().map(|s| s.fpu).unwrap_or(false);
         self.any_fpu |= fpu; // P6-8: survives board_ctx.take() for the CPACR enable
-        let ctx = BoardContext { pins, instances, fpu };
+        let ctx = BoardContext { pins, instances, fpu, cells: HashMap::new() };
         self.boards_built.insert(board_name.to_string(), ctx.clone());
         self.board_ctx = Some(ctx);
     }
@@ -4070,6 +4079,22 @@ impl Resolver {
         self.bus_hangs += sim.bus_hangs;
         if let Some(d) = sim.run_until {
             self.run_until_ns = Some(d.to_ns());
+        }
+        // §7.1 (audit E3): `expect <cond> at <t>` — the condition is lowered
+        // over the program's CELLS (a sim asserts shared state, not frame
+        // locals).
+        for (cond, at, span) in &sim.expects {
+            let mut scope = Scope::new();
+            for (name, ty) in &ctx.cells {
+                scope.insert(name.as_str(), Binding::Cell(name.clone(), ty.clone()));
+            }
+            let lowered = self.lower_expr(cond, &scope);
+            self.expectations.push(SirExpect {
+                at_ns: at.to_ns(),
+                cond: lowered,
+                span_start: span.start,
+                span_end: span.end,
+            });
         }
     }
 }

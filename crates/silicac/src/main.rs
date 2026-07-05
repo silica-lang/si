@@ -203,6 +203,21 @@ fn run(cfg: &Config) -> Result<(), String> {
     if cfg.sim {
         let result = sim::run_seeded(&sir, cfg.interleave);
         print!("{}", result.render(&sir));
+        // §7.1 (audit E3): failed `expect`s make the run FAIL (exit nonzero)
+        // with a source-anchored diagnostic — gate logic in the language.
+        if !result.expect_failures.is_empty() {
+            let diags: Vec<silicac::diag::Diag> = result
+                .expect_failures
+                .iter()
+                .map(|(at, s0, s1)| {
+                    silicac::diag::Diag::new(
+                        silicac::ast::Span::new(*s0, *s1),
+                        format!("expectation failed at {:.3}ms", *at as f64 / 1e6),
+                    )
+                })
+                .collect();
+            return Err(render(&diags));
+        }
         return Ok(());
     }
 
