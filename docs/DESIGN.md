@@ -159,6 +159,14 @@ edit        = "set" path "=" expr
 The rest of this section shows real `.si` against this grammar. The same grammar is used
 throughout the document; every snippet is meant to parse under it.
 
+> **The expressiveness floor (audit 2026-07-04, cluster B).** The audit's top language finding:
+> `match` (with a mandatory `_` arm) was the ONLY conditional — no `if`, loops, functions, or
+> constants, leaving real driver bodies unwritable.  Shipping incrementally: **B1 `if` / `else if`
+> / `else` is implemented** (statement form; no wildcard required; the condition is §4.3/§4.5
+> checked; the A1 typestate branch-meet applies across arms, and a missing `else` contributes the
+> fall-through path to the intersection).  `for`/`const`/`fn`/arrays follow as B2–B5.
+> `examples/if_else.si`, `tests/if_else.rs`.
+
 > **Front-end robustness (audit 2026-07-04 A9).** The lexer and parser are panic-clean on
 > adversarial source: literal scaling (durations, sizes, frequencies, fixed-point fractions) is
 > checked arithmetic with diagnostics instead of multiply/pow overflow panics; expression

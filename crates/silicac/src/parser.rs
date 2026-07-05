@@ -1512,6 +1512,30 @@ impl Parser {
         Ok(Block { stmts, span: Span::new(start, end) })
     }
 
+    /// `if <cond> { … } [else { … } | else if …]` (audit B1).  The condition
+    /// parses below assignment precedence (like poll/await) so a `{` always
+    /// opens the block; `else if` nests recursively.
+    fn parse_if(&mut self, start: usize) -> Result<Stmt, ParseError> {
+        self.eat(&Token::KwIf)?;
+        let cond = self.parse_or()?;
+        let then_block = self.parse_block()?;
+        let else_block = if self.peek() == Some(&Token::KwElse) {
+            self.advance();
+            if self.peek() == Some(&Token::KwIf) {
+                // `else if …` — a one-statement synthetic block.
+                let inner_start = self.current_span().start;
+                let nested = self.parse_if(inner_start)?;
+                let end = self.prev_span().end;
+                Some(Block { stmts: vec![nested], span: Span::new(inner_start, end) })
+            } else {
+                Some(self.parse_block()?)
+            }
+        } else {
+            None
+        };
+        Ok(Stmt::If { cond, then_block, else_block, span: Span::new(start, self.prev_span().end) })
+    }
+
     fn parse_stmt(&mut self) -> Result<Stmt, ParseError> {
         let start = self.current_span().start;
         match self.peek() {
@@ -1521,6 +1545,7 @@ impl Parser {
                 let block = self.parse_block()?;
                 Ok(Stmt::Atomic(block, Span::new(start, self.prev_span().end)))
             }
+            Some(Token::KwIf) => self.parse_if(start),
             Some(Token::KwPoll) => {
                 self.advance();
                 // `cond` is parsed below assignment precedence so the trailing

@@ -619,6 +619,10 @@ pub enum Stmt {
     /// on a cadence until it holds (resume) or the `within` budget elapses (raise
     /// fault `code`).  Same surface as `poll`; the difference is it suspends.
     Await { cond: Expr, within: Duration, fault_code: Ident, span: Span },
+    /// `if <cond> { … } [else if … | else { … }]` (§3.1, audit B1) — the plain
+    /// conditional.  Unlike `match` it needs no wildcard arm; an `else if`
+    /// chain parses as a nested `If` in the else block.
+    If { cond: Expr, then_block: Block, else_block: Option<Block>, span: Span },
     /// `atomic { <stmts> }` — an explicit multi-statement critical section
     /// (§5.5/D03): the whole block runs at the priority ceiling of every cell it
     /// touches, so a group of cell updates is indivisible w.r.t. other reactions.
