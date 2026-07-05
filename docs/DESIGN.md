@@ -965,6 +965,15 @@ remove (§1, D12); it surfaces as the bound on `instant` accuracy, not as a guar
 > used to be declared `uint32_t`/`i32` and silently truncated, so `now() - t0` misfired once
 > uptime passed 2^32 ns (~4.3 s).  Gate: `harness/instant_frame.sh` (C and `BUILD=llvm`) runs
 > 6 s of virtual time — through the wrap — and asserts the measurement keeps landing.
+>
+> **`now()` wrap monotonicity (audit 2026-07-04 A7).** The hi/lo read itself was torn around the
+> 2^32 µs counter wrap (~71.6 min): between the wrap and the lowest-priority 1 ms tick bumping
+> the high word, `now()` returned new-lo/old-high — time jumped **back** ~71 minutes (the exact
+> bug class §4.5 exists to kill).  Both backends now read under a seqlock (hi / capture lo /
+> re-check hi, retry on change) with pending-wrap inference (`lo < __tick_last` ⇒ account for the
+> unrecorded wrap locally).  Gate: `harness/now_wrap.sh` (C and `BUILD=llvm`) seeds the
+> post-wrap-pre-tick window state and asserts zero backwards steps — the pre-fix code
+> reproducibly steps back once.
 
 ### 4.6 Typed literals
 

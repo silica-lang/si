@@ -977,3 +977,20 @@ fn hold_policy_keeps_feeding_a_declared_watchdog() {
     assert!(src.contains("WDT KR: feed (hold)"), "hold must feed the watchdog:\n{src}");
     assert!(!src.contains("0xE000ED0CUL = 0x05FA0004UL"), "hold must not reset:\n{src}");
 }
+
+#[test]
+fn now_read_is_a_seqlock_with_wrap_inference() {
+    // Audit A7: the unsynchronised hi/lo read had a torn window around the
+    // 2^32 µs wrap (~71.6 min) — time jumped back ~71 min.  The read must
+    // retry if the high word moved (seqlock) and locally account for a wrap
+    // the lowest-priority tick hasn't recorded yet (`lo < __tick_last`).
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&compile(
+        r#"
+        board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+        program p { use board b as dev   cell stamp : instant = 0   every 100ms { stamp = now() } }
+        "#,
+    ));
+    assert!(src.contains("do { /* seqlock (audit A7) */"), "seqlock retry loop:\n{src}");
+    assert!(src.contains("} while (__hi != __now_high);"), "high-word recheck:\n{src}");
+    assert!(src.contains("if (__lo < __last) { __hi++; }"), "pending-wrap inference:\n{src}");
+}

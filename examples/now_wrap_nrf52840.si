@@ -1,0 +1,45 @@
+// `now()` monotonicity across the 32-bit µs wrap (audit 2026-07-04 A7, §4.5).
+//
+// `now()` reads the live 1 MHz TIMER2 counter plus a software wrap high word.
+// Before A7 the two reads were unsynchronised: in the window between the
+// counter wrapping (every 2^32 µs ≈ 71.6 min) and the lowest-priority 1 ms
+// tick bumping the high word, `now()` returned new-lo/old-high — time jumped
+// BACK ~71 minutes (and every armed deadline/`instant` comparison misfired).
+// The A7 seqlock + pending-wrap inference closes both tears; this program
+// watches for any backwards step.
+//
+//   silicac --sim examples/now_wrap_nrf52840.si
+//   RENODE=… ./harness/now_wrap.sh              # seeds the counter near wrap
+//   RENODE=… BUILD=llvm ./harness/now_wrap.sh
+
+board nrf52840_dk {
+  soc nrf52840 {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks { sysclk : clock_source = 64MHz }
+  }
+}
+
+program app {
+  use board nrf52840_dk as dev
+
+  cell prev     : instant = 0
+  cell mono_bad : u32 = 0      // count of backwards time steps — must stay 0
+  cell samples  : u32 = 0
+
+  every 1ms {
+    let t = now()
+    match t < prev {
+      true => { mono_bad = mono_bad + 1 }
+      _    => { }
+    }
+    prev = t
+    samples = samples + 1
+  }
+}
+
+sim app_sim for app {
+  run until 50ms               // sim reference: exact u64 time, mono_bad = 0
+}
