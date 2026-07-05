@@ -191,6 +191,15 @@ throughout the document; every snippet is meant to parse under it.
 > `transfer(tx, rx)` naming arrives with the real controller bodies (P8-C3).
 > **Cluster B complete**: `if`/`for`/`const`/`fn`/arrays/block-transfer — the audit's
 > expressiveness floor is closed.
+>
+> **C3 — the real controller (the honesty keystone) is implemented**: `std/nrf_twi.si` is an
+> nRF52840 TWI master whose op bodies are WRITTEN IN SILICA — plain register writes kick the
+> transaction and an `await` on the event register is the suspension; no name-convention
+> lowering, no mock.  `harness/real_twim.sh` validates it on BOTH backends against Renode's
+> real `NRF52840_I2C` model wired to a real `Sensors.BMP180` (chip-ID `0x55` read back).
+> The abstract `i2c_controller` (+ MockBusController) remains the sim-modelled bus and the
+> arbitration/fault-match substrate; migrating those onto in-language bodies and retiring the
+> name-convention path is tracked as C3b/C7.
 > `examples/pure_fn.si`, `examples/arrays.si`, `examples/bus_block_nrf52840.si` + tests.
 > `examples/if_else.si`, `examples/for_loop.si`, `examples/const_items.si` + matching tests.
 

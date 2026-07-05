@@ -33,6 +33,8 @@ pub enum TraceKind {
     CellWrite { name: String, value: u64 },
     /// A register field was written (the mock-MMIO side effect).
     RegWrite { device: usize, offset: u64, bit: u8, value: u64 },
+    /// A multi-bit / whole-register write (audit C3): rendered with the full value.
+    RegWriteWide { device: usize, offset: u64, value: u64 },
     /// Entered a priority-ceiling critical section (§5.5).
     CriticalEnter { ceiling: u8 },
     /// Left a critical section.
@@ -116,6 +118,13 @@ impl SimResult {
                     name_of(*device),
                     offset,
                     bit,
+                    value
+                ),
+                TraceKind::RegWriteWide { device, offset, value } => format!(
+                    "[{:>8.3}ms]   write {}.reg(0x{:x}) = 0x{:x}",
+                    ms,
+                    name_of(*device),
+                    offset,
                     value
                 ),
                 TraceKind::CriticalEnter { ceiling } => {
@@ -1164,12 +1173,22 @@ impl<'m> Sim<'m> {
             _ => (cur & !mask) | field,
         };
         map.insert(offset, new);
-        let bit = shift;
-        let bitval = (new >> shift) & 1;
-        self.trace.push(TraceRecord {
-            at_ns: self.now,
-            kind: TraceKind::RegWrite { device, offset, bit, value: bitval },
-        });
+        // Trace render: a single-bit field renders as `.bit(n) = 0/1`; a wider
+        // (or whole-register) write renders the full stored value (audit C3 —
+        // the bit-style render was misleading for `ENABLE = 5`-style writes).
+        if mask.count_ones() == 1 {
+            let bit = shift;
+            let bitval = (new >> shift) & 1;
+            self.trace.push(TraceRecord {
+                at_ns: self.now,
+                kind: TraceKind::RegWrite { device, offset, bit, value: bitval },
+            });
+        } else {
+            self.trace.push(TraceRecord {
+                at_ns: self.now,
+                kind: TraceKind::RegWriteWide { device, offset, value: new },
+            });
+        }
     }
 
     /// Model read-clearing register reads (§4.2/D04): after an expression is

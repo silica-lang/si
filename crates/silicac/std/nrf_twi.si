@@ -1,0 +1,103 @@
+// std-lib nRF52840 TWI (I²C master) — the REAL controller (audit 2026-07-04
+// C3, the honesty keystone).  Unlike the abstract `i2c_controller` (whose
+// primitive ops are lowered by the backend against a mock), every op body
+// here is WRITTEN IN SILICA against the actual nRF52 register map: plain
+// register writes kick the transaction and an `await` on the event register
+// is the suspension.  No name-convention lowering, no mock — the Renode gate
+// (harness/real_twim.sh) drives Renode's own NRF52840_I2C model wired to a
+// real sensor model (Sensors.BMP180) and reads its chip ID.
+//
+// Register map = nRF52840 TWI (the non-DMA master, instance 0 at
+// 0x4000_3000, matching Renode's `twi0: I2C.NRF52840_I2C`).
+//
+// Fault surface: a transaction that never completes (NAK'd address, absent
+// device, wedged bus) times out via the `await` budget → `fault timeout`.
+// (Distinguishing nak/arblost from ERRORSRC needs fault-raising `if` arms —
+// deferred; the codes stay declared for interface conformance.)
+//
+// Sim note (§7.1 boundary): the host simulator has no TWI peripheral model,
+// so these awaits time out in sim — real-controller programs are validated
+// on metal (Renode); the abstract `i2c_controller` remains the sim-modelled
+// bus.  P8-C5 documents this boundary.
+
+device nrf_twi implements i2c {
+  regs {
+    // Tasks (write 1 to trigger; write-only).
+    STARTRX  : reg32 at 0x000 access wo {}
+    STARTTX  : reg32 at 0x008 access wo {}
+    STOP     : reg32 at 0x014 access wo {}
+    RESUME   : reg32 at 0x020 access wo {}
+    // Events (the model sets them; software clears by writing 0).
+    STOPPED  : reg32 at 0x104 access rw {}
+    RXDREADY : reg32 at 0x108 access rw {}
+    TXDSENT  : reg32 at 0x11C access rw {}
+    ERROR    : reg32 at 0x124 access rw {}
+    // Error source (ANACK etc.), enable (5 = TWI on), data, slave address.
+    ERRORSRC : reg32 at 0x4C4 access rw {}
+    ENABLE   : reg32 at 0x500 access rw {}
+    RXD      : reg32 at 0x518 access ro {}
+    TXD      : reg32 at 0x51C access wo {}
+    ADDRESS  : reg32 at 0x588 access rw {}
+  }
+
+  needs {
+    clock : clock_source
+  }
+
+  provides i2c {
+    max_speed  = 400_000
+    addressing = 7
+  }
+
+  ops {
+    // Register read: write the register pointer, start RX, await the byte.
+    // ONE suspension (the await); the transaction is bounded by its budget.
+    op read_reg(addr: u32, reg: u32) -> u32 or fault{nak, timeout, arblost} yields {
+      ENABLE   = 5
+      ADDRESS  = addr
+      RXDREADY = 0
+      STOPPED  = 0
+      TXD      = reg          // buffer the register pointer
+      STARTTX  = 1            // send it (TWI write phase)
+      STARTRX  = 1            // repeated-start read phase; model fills RXD
+      await RXDREADY == 1 within 50ms else fault timeout
+      let v = RXD             // pop the received byte
+      STOP = 1
+      return v
+    }
+
+    // Register write: buffer pointer + value, send, await completion.
+    op write_reg(addr: u32, reg: u32, val: u32) -> () or fault{nak, timeout, arblost} yields {
+      ENABLE  = 5
+      ADDRESS = addr
+      STOPPED = 0
+      TXD     = reg
+      TXD     = val
+      STARTTX = 1
+      STOP    = 1
+      await STOPPED == 1 within 50ms else fault timeout
+    }
+
+    // Block read (§3.5/SIL-003): pointer write, then drain up to 8 bytes in
+    // one logical transaction — the loop bound is static (B2), the actual
+    // count is `n` (guarded), each byte pops RXD after its RXDREADY.
+    op read_block(addr: u32, reg: u32, rx: buffer, n: u32) -> () or fault{nak, timeout, arblost} yields {
+      ENABLE   = 5
+      ADDRESS  = addr
+      RXDREADY = 0
+      STOPPED  = 0
+      TXD      = reg
+      STARTTX  = 1
+      STARTRX  = 1
+      await RXDREADY == 1 within 50ms else fault timeout
+      for i in 0..8 {
+        if i < n {
+          rx.set(i, RXD)      // pop; the model refills / RESUME advances
+          RXDREADY = 0
+          RESUME   = 1
+        }
+      }
+      STOP = 1
+    }
+  }
+}
