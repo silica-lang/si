@@ -151,6 +151,34 @@ impl Parser {
                 self.eat_optional_semi();
                 Ok(Item::Const(ConstDecl { name, ty, init, span: Span::new(start, self.prev_span().end) }))
             }
+            Some(Token::KwFn) => {
+                // `fn name(p: type, …) [-> type] { … }` (§4.7, audit B4).
+                let start = self.current_span().start;
+                self.advance();
+                let name = self.eat_ident()?;
+                self.eat(&Token::LParen)?;
+                let mut params = Vec::new();
+                while self.peek() != Some(&Token::RParen) {
+                    let pname = self.eat_ident()?;
+                    self.eat(&Token::Colon)?;
+                    let pty = self.parse_type()?;
+                    params.push((pname, pty));
+                    if self.peek() == Some(&Token::Comma) {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                self.eat(&Token::RParen)?;
+                let ret = if self.peek() == Some(&Token::Arrow) {
+                    self.advance();
+                    Some(self.parse_type()?)
+                } else {
+                    None
+                };
+                let body = self.parse_block()?;
+                Ok(Item::Fn(FnDecl { name, params, ret, body, span: Span::new(start, self.prev_span().end) }))
+            }
             Some(Token::KwProgram) => Ok(Item::Program(self.parse_program()?)),
             Some(Token::KwDevice) => Ok(Item::Device(self.parse_device()?)),
             Some(Token::KwBoard) => Ok(Item::Board(self.parse_board()?)),

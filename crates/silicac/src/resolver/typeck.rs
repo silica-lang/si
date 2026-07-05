@@ -159,6 +159,16 @@ impl Resolver {
             // A composed-device op call adopts the op's declared return type — so
             // `let t = sensor.read_temp_c()` is `fixed<…>`, not the default u32.
             ExprKind::Call { callee, .. } => {
+                // §4.7 (audit B4): a pure-fn call adopts its declared return type.
+                if let ExprKind::Ident(fname) = &callee.kind {
+                    if let Some(f) = self.fns.get(&fname.name) {
+                        return f
+                            .ret
+                            .as_ref()
+                            .map(resolve_type_expr)
+                            .unwrap_or(SirType::U32);
+                    }
+                }
                 if let ExprKind::Field(dev_expr, op) = &callee.kind {
                     if let Some(root) = expr_root_ident(dev_expr) {
                         if let Some(Binding::Device(inst)) = scope.lookup(root) {

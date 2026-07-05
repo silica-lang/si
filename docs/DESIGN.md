@@ -174,7 +174,13 @@ throughout the document; every snippet is meant to parse under it.
 > expressions, `for` bounds, and config/`where` environments, with duplicate/hazard/range
 > diagnostics; a decimal const scales at its use site exactly like the literal.  The std
 > `bme280` now names its I²C address, register, and calibration constants (the audit's
-> flagship magic-number complaint).  `fn`/arrays follow as B4–B5.
+> flagship magic-number complaint).  **B4 pure `fn` is implemented** (§4.7): top-level
+> `fn name(p: type, …) [-> type] { … }` — parameters + constants only (cells/registers/devices
+> are not in scope: purity by construction, plus `become`/`await` rejected at declaration),
+> inlined at each call site (WCET/stack analyzability unchanged; the D4 follow-up may cache),
+> early `return` short-circuits via a per-call flag, recursion banned (SIL-005), callable from
+> reactions AND device op bodies (the `compensate()` shape).  Arrays follow as B5.
+> `examples/pure_fn.si`, `tests/pure_fn.rs`.
 > `examples/if_else.si`, `examples/for_loop.si`, `examples/const_items.si` + matching tests.
 
 > **Front-end robustness (audit 2026-07-04 A9).** The lexer and parser are panic-clean on
