@@ -2137,6 +2137,18 @@ impl Parser {
                         span: Span::new(start, self.prev_span().end),
                     });
                 }
+                // `array<T, N>` (§5.3, audit B5) — same shape as `ring<T, N>`.
+                if name == "array" && self.peek() == Some(&Token::Lt) {
+                    self.advance();
+                    let elem = self.parse_type()?;
+                    self.eat(&Token::Comma)?;
+                    let n = self.parse_add()?;
+                    self.eat(&Token::Gt)?;
+                    return Ok(TypeExpr {
+                        kind: TypeKind::Array(Box::new(elem), Box::new(n)),
+                        span: Span::new(start, self.prev_span().end),
+                    });
+                }
                 // `ring<T, N>`
                 if name == "ring" && self.peek() == Some(&Token::Lt) {
                     self.advance();

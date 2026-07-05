@@ -1,0 +1,36 @@
+// `array<T, N>` (§5.3, audit 2026-07-04 B5) — the fixed-size, element-typed,
+// bounds-guarded array.  With B2's `for` and B4's `fn`, table-driven driver
+// code (moving averages, lookup tables, sample windows) is now writable.
+//
+//   silicac --sim examples/arrays.si
+
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+}
+
+program app {
+  use board demo as b
+
+  cell window : array<u32, 4> = 0    // a 4-sample window
+  cell n      : u32 = 0
+  cell avg    : u32 = 0
+  cell oob    : u32 = 0
+
+  every 100ms {
+    n = n + 1
+    window.set(n - 1, n * 10)        // fill slots 0..3 with 10,20,30,40
+    if n == 4 {
+      let sum = 0
+      for i in 0..4 {
+        sum = sum + window.get(i)
+      }
+      avg = sum / window.len()       // (10+20+30+40)/4 = 25
+      oob = window.get(9)            // out of range → defined 0
+      window.set(9, 77)              // out of range → defined no-op
+    }
+  }
+}
+
+sim app_sim for app {
+  run until 450ms
+}

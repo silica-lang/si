@@ -149,6 +149,9 @@ pub(super) fn stmt_touches_cell(stmt: &SirStmt, cell: &str) -> bool {
         SirStmt::BusXfer { args, .. } => args.iter().any(|a| expr_touches_cell(a, cell)),
         SirStmt::RingPush { ring, value } => ring == cell || expr_touches_cell(value, cell),
         SirStmt::RingPop { ring, .. } => ring == cell,
+        SirStmt::ArraySet { arr, index, value } => {
+            arr == cell || expr_touches_cell(index, cell) || expr_touches_cell(value, cell)
+        }
         SirStmt::BufferSet { buffer, index, value } => {
             buffer == cell || expr_touches_cell(index, cell) || expr_touches_cell(value, cell)
         }
@@ -259,6 +262,7 @@ pub(super) fn expr_touches_cell(expr: &SirExpr, cell: &str) -> bool {
         SirExpr::Arith { lhs, rhs, .. } => expr_touches_cell(lhs, cell) || expr_touches_cell(rhs, cell),
         SirExpr::Cmp { lhs, rhs, .. } => expr_touches_cell(lhs, cell) || expr_touches_cell(rhs, cell),
         SirExpr::RingLen(r) | SirExpr::RingEmpty(r) | SirExpr::RingFull(r) => r == cell,
+        SirExpr::ArrayGet { arr, index, .. } => arr == cell || expr_touches_cell(index, cell),
         SirExpr::BufferGet { buffer, index } => buffer == cell || expr_touches_cell(index, cell),
         SirExpr::BufferLen(b) => b == cell,
         SirExpr::PoolGet { pool, handle } => pool == cell || expr_touches_cell(handle, cell),
@@ -540,6 +544,15 @@ pub(super) fn resolve_type_expr(ty: &TypeExpr) -> SirType {
             };
             SirType::Buffer { bytes }
         }
+        // `array<T, N>` — N elements of scalar `T` (§5.3, audit B5).
+        TypeKind::Array(elem, n) => {
+            let elem_bytes = resolve_type_expr(elem).byte_size().clamp(1, 8) as u8;
+            let cap = match const_eval(n, &HashMap::new()) {
+                Some(ConstVal::Int(c)) => c as u32,
+                _ => 0,
+            };
+            SirType::Array { elem_bytes, cap }
+        }
         // `pool<T, N>` — N slots of `T` (§5.3, P7-5b).
         TypeKind::Pool(elem, n) => {
             let elem_bytes = resolve_type_expr(elem).byte_size().clamp(1, 8) as u8;
@@ -588,8 +601,8 @@ pub(super) fn sirtype_ctx(ty: &SirType) -> (u8, bool) {
         SirType::Bytes => (32, false),
         // instant/duration are u64 ns at runtime (§4.5).
         SirType::Instant | SirType::Duration => (64, false),
-        // a ring/buffer/pool is not a scalar — never an arithmetic operand.
-        SirType::Ring { .. } | SirType::Buffer { .. } | SirType::Pool { .. } => (32, false),
+        // a ring/buffer/pool/array is not a scalar — never an arithmetic operand.
+        SirType::Ring { .. } | SirType::Buffer { .. } | SirType::Pool { .. } | SirType::Array { .. } => (32, false),
         // floats are not integer-overflow-checked (§4.3); width is unused here.
         SirType::F32 | SirType::F64 => (32, false),
         // fixed-point is integer math at its storage width (§4.3, P0-3a), so

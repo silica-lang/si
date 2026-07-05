@@ -805,6 +805,9 @@ pub enum TypeKind {
     /// `pool<T, N>` — a bounded fixed-capacity pool of `N` slots of integer type
     /// `T` (§5.3, P7-5b): `alloc` returns a handle or the exhausted sentinel.
     Pool(Box<TypeExpr>, Box<Expr>),
+    /// `array<T, N>` (§5.3, audit B5) — N elements of scalar `T`, bounds-guarded
+    /// `get`/`set`/`len` like `buffer<N>` but element-typed.
+    Array(Box<TypeExpr>, Box<Expr>),
     /// `fixed<I, F>` — fixed-point.
     Fixed(u32, u32),
     /// `enum { a, b, c }` — anonymous enum.

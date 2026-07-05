@@ -270,6 +270,8 @@ struct Sim<'m> {
     rings: HashMap<String, (std::collections::VecDeque<u64>, u32)>,
     /// Bounded `buffer<N>` storage (§5.3, P7-5a): name → its `N` backing bytes.
     buffers: HashMap<String, Vec<u8>>,
+    /// audit B5: array cells — element-typed bounded storage (raw u64 values).
+    arrays: HashMap<String, Vec<u64>>,
     /// Bounded `pool<T, N>` storage (§5.3, P7-5b): name → (slot values, per-slot
     /// used flags).  The capacity `N` is `slots.len()`.
     pools: HashMap<String, (Vec<u64>, Vec<bool>)>,
@@ -321,6 +323,7 @@ pub fn run(module: &SirModule) -> SimResult {
         cell_names,
         rings: HashMap::new(),
         buffers: HashMap::new(),
+        arrays: HashMap::new(),
         pools: HashMap::new(),
         bus_busy: HashMap::new(),
         bus_waiters: HashMap::new(),
@@ -386,6 +389,9 @@ impl<'m> Sim<'m> {
             } else if let SirType::Buffer { bytes } = var.ty {
                 // A bounded buffer starts zeroed (§5.3, P7-5a).
                 self.buffers.insert(var.name.clone(), vec![0u8; bytes as usize]);
+            }
+            if let SirType::Array { cap, .. } = var.ty {
+                self.arrays.insert(var.name.clone(), vec![0u64; cap as usize]);
             } else if let SirType::Pool { cap, .. } = var.ty {
                 // A bounded pool starts empty: all slots zeroed and free (§5.3, P7-5b).
                 self.pools.insert(var.name.clone(), (vec![0u64; cap as usize], vec![false; cap as usize]));
@@ -974,6 +980,15 @@ impl<'m> Sim<'m> {
                     kind: TraceKind::RingOp { ring: ring.clone(), op: "pop".into(), len },
                 });
             }
+            SirStmt::ArraySet { arr, index, value } => {
+                let i = self.eval_expr(index, frame) as usize;
+                let v = self.eval_expr(value, frame);
+                if let Some(a) = self.arrays.get_mut(arr) {
+                    if let Some(slot) = a.get_mut(i) {
+                        *slot = v; // bounds-guarded; OOB is a defined no-op (§5.3)
+                    }
+                }
+            }
             SirStmt::BufferSet { buffer, index, value } => {
                 let i = self.eval_expr(index, frame) as usize;
                 let v = self.eval_expr(value, frame) as u8;
@@ -1286,6 +1301,10 @@ impl<'m> Sim<'m> {
                 .unwrap_or(0),
             // Bounded byte-buffer reads (§5.3, P7-5a): a bounds-guarded byte load
             // (0 when out of range), and the fixed capacity.
+            SirExpr::ArrayGet { arr, index, .. } => {
+                let i = self.eval_expr(index, frame) as usize;
+                self.arrays.get(arr).and_then(|a| a.get(i)).copied().unwrap_or(0)
+            }
             SirExpr::BufferGet { buffer, index } => {
                 let i = self.eval_expr(index, frame) as usize;
                 self.buffers.get(buffer).and_then(|b| b.get(i)).map(|&x| x as u64).unwrap_or(0)
