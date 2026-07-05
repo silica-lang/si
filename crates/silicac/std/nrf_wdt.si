@@ -1,0 +1,27 @@
+// std-lib nRF52840 watchdog — the REAL peripheral (audit 2026-07-04 C4).
+// Same scheduler-owned contract as the abstract `wdt` (§5.6/SIL-006): the
+// compiler recognizes it structurally via `implements watchdog`, and the
+// generated idle loop feeds it only on a clean return to idle.  The register
+// map is the actual nRF52 WDT — validated against Renode's own
+// `Timers.NRF52840_Watchdog` model (harness/real_wdt.sh), no MockWatchdog:
+//
+//   START @0x000  write 1 to start (counter loads CRV)
+//   CRV   @0x504  reload value in 32768 Hz ticks (min 15)
+//   RREN  @0x508  reload-request channel enables (bit 0 = RR0)
+//   RR0   @0x600  write the key 0x6E524635 to feed channel 0
+//
+// The backend derives the protocol from these register names (RR0/CRV/START
+// = nRF; CR/RLR/KR = the abstract device) — both remain supported.
+
+device nrf_wdt implements watchdog {
+  regs {
+    START : reg32 at 0x000 access wo {}
+    CRV   : reg32 at 0x504 access rw {}
+    RREN  : reg32 at 0x508 access rw {}
+    RR0   : reg32 at 0x600 access wo {}
+  }
+  config {
+    // §4.1 `where`-constraint (audit A19): positive, bounded window.
+    timeout : duration where timeout >= 1ms and timeout <= 1s = 100ms
+  }
+}

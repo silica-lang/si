@@ -755,13 +755,14 @@ program app {
 fn watchdog_is_configured_and_fed_only_when_idle_on_metal() {
     let sir = compile(WDT_SENSOR);
     let out = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
-    // Boot: reload (100ms) → RLR, start → CR, initial feed → KR, off base 0x4001_0000.
-    assert!(out.contains("0x40010004UL = 100UL; /* RLR: reload (ms) */"), "reload from timeout:\n{out}");
-    assert!(out.contains("0x40010000UL = 0x1UL;  /* CR: start */"), "start:\n{out}");
-    assert!(out.contains("0x40010008UL = 0xAAAAUL; /* KR: feed */"), "initial feed:\n{out}");
+    // Boot: reload (100ms) → RLR, start → CR, initial feed → KR, off base 0x4001_0000
+    // (the abstract CR/RLR/KR protocol; values render in hex since audit C4).
+    assert!(out.contains("0x40010004UL = 0x64UL; /* WDT RLR: reload (ms) */"), "reload from timeout:\n{out}");
+    assert!(out.contains("0x40010000UL = 0x1UL; /* WDT CR: start */"), "start:\n{out}");
+    assert!(out.contains("0x40010008UL = 0xaaaaUL; /* WDT KR: initial feed */"), "initial feed:\n{out}");
     // Idle loop feeds KR only when the yielding reaction's frame is idle (§5.6):
     // a hung/suspended reaction (state != 0) is never fed → the watchdog resets.
-    assert!(out.contains("if (__rf_0.__state == 0U) { *(volatile uint32_t *)0x40010008UL = 0xAAAAUL; }"), "idle-gated feed:\n{out}");
+    assert!(out.contains("if (__rf_0.__state == 0U) { *(volatile uint32_t *)0x40010008UL = 0xaaaaUL; }"), "idle-gated feed:\n{out}");
 }
 
 #[test]
@@ -978,7 +979,7 @@ fn hold_policy_keeps_feeding_a_declared_watchdog() {
     let src_hold = SAFE_POLICY_PROG.replace("safe_policy = reset", "safe_policy = hold");
     let sir = compile(&src_hold);
     let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
-    assert!(src.contains("WDT KR: feed (hold)"), "hold must feed the watchdog:\n{src}");
+    assert!(src.contains("WDT feed (hold)"), "hold must feed the watchdog:\n{src}");
     assert!(!src.contains("0xE000ED0CUL = 0x05FA0004UL"), "hold must not reset:\n{src}");
 }
 
