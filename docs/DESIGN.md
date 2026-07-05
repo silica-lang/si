@@ -1712,6 +1712,14 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > 2000-cell/200-reaction module, and the quadratic term is gone).  Residual: the resolver's
 > save/restore arithmetic-context state remains (hygiene, not soundness — post-D3 the types it
 > propagates are computed by the unified inference).
+> **Paper-cuts batch (audit D5):** things that silently did the wrong thing now diagnose —
+> comparison chaining is a parse error (`a < b < c` parsed as `(a<b) < c`); UTF-8 string
+> literals decode correctly (multi-byte chars were Latin-1-mangled); `?` on a non-op errors;
+> container capacities must const-fold (non-const N silently became capacity 0) and B3 consts
+> now work as capacities; a typo'd `needs` wiring errors at the instance (it was silently
+> dropped); constant needs values (`addr = 0x76`) wire as `NeedVal::Const`; named op-call
+> arguments are rejected instead of dropped; non-const interface/provides property values
+> error instead of vanishing from the `where` environment.
 
 ### 7.2 Graph-aware debug info
 
