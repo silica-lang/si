@@ -1247,10 +1247,18 @@ impl Parser {
                         while self.peek() != Some(&Token::RBrace) {
                             let key = self.eat_ident()?;
                             self.eat(&Token::Eq)?;
-                            let path = self.parse_dotted_path()?;
+                            // Audit D5: a needs value is a dotted instance path
+                            // OR a constant (`addr = 0x76` → NeedVal::Const).
+                            let wire = if matches!(self.peek(), Some(Token::IntLit(_))) {
+                                let sp = self.current_span();
+                                let v = self.expect_int_lit()?;
+                                NeedWire::Const(v, sp)
+                            } else {
+                                NeedWire::Path(self.parse_dotted_path()?)
+                            };
                             self.eat_optional_semi();
                             if self.peek() == Some(&Token::Comma) { self.advance(); }
-                            needs.push((key, path));
+                            needs.push((key, wire));
                         }
                         self.eat(&Token::RBrace)?;
                     }
@@ -1818,6 +1826,7 @@ impl Parser {
 
     fn parse_cmp(&mut self) -> Result<Expr, ParseError> {
         let mut lhs = self.parse_add()?;
+        let mut chained = false;
         loop {
             let op = match self.peek() {
                 Some(Token::EqEq) => BinOp::EqEq,
@@ -1828,6 +1837,15 @@ impl Parser {
                 Some(Token::Ge) => BinOp::Ge,
                 _ => break,
             };
+            // Audit D5: `a < b < c` silently parsed as `(a < b) < c` — a
+            // bool compared with a number.  Chaining is a hard error.
+            if chained {
+                return Err(ParseError::new(
+                    self.current_span(),
+                    "comparison chaining (`a < b < c`) is not supported — write `a < b and b < c`",
+                ));
+            }
+            chained = true;
             self.advance();
             let rhs = self.parse_add()?;
             let span = lhs.span.merge(rhs.span);

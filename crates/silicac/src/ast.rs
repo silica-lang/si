@@ -484,6 +484,14 @@ pub struct IrqDecl {
     pub span: Span,
 }
 
+/// An instance `needs` wiring value (audit D5): a dotted instance path
+/// (`bus = i2c0`, `clock = soc.sysclk`) or a constant (`addr = 0x76`).
+#[derive(Debug, Clone)]
+pub enum NeedWire {
+    Path(Vec<Ident>),
+    Const(u64, Span),
+}
+
 /// A typed peripheral instance on a board.
 #[derive(Debug, Clone)]
 pub struct Instance {
@@ -493,7 +501,7 @@ pub struct Instance {
     pub at: Option<u64>,
     pub config: Vec<(Ident, Expr)>,
     /// `needs { clock = soc.sysclk }` — each entry maps a need name to a path.
-    pub needs: Vec<(Ident, Vec<Ident>)>,
+    pub needs: Vec<(Ident, NeedWire)>,
     pub span: Span,
 }
 

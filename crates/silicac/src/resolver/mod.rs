@@ -338,6 +338,38 @@ impl Resolver {
         }
     }
 
+    /// Audit D5: a container capacity expression must const-fold (with the
+    /// B3 const environment) to a positive integer — otherwise it silently
+    /// became capacity 0 and every container op was a defined no-op.
+    fn check_container_cap(&mut self, n: &Expr, span: Span) {
+        match const_eval(n, &self.const_env()) {
+            Some(ConstVal::Int(v)) if v > 0 => {}
+            Some(ConstVal::Int(_)) => {
+                self.err(span, "container capacity must be at least 1 (§5.3)");
+            }
+            _ => self.err(
+                span,
+                "container capacity must be a compile-time constant (§5.3, audit D5)",
+            ),
+        }
+    }
+
+    /// Audit D5: whether `?` is applicable — the inner expression is a call
+    /// on a device/pin binding (a potentially fallible op).
+    fn is_op_call_expr(&self, inner: &Expr, scope: &Scope) -> bool {
+        if let ExprKind::Call { callee, .. } = &inner.kind {
+            if let ExprKind::Field(dev_expr, _) = &callee.kind {
+                if let Some(root) = expr_root_ident(dev_expr) {
+                    return matches!(
+                        scope.lookup(root),
+                        Some(Binding::Device(_)) | Some(Binding::Pin(_))
+                    );
+                }
+            }
+        }
+        false
+    }
+
     /// §4.7 (audit B3): the `const_eval` environment of folded constants —
     /// ints, bools, and durations (as ns integers).
     fn const_env(&self) -> HashMap<String, ConstVal> {
@@ -981,7 +1013,16 @@ impl Resolver {
             let Some(&dev_id) = instance_ids.get(&inst.name.name) else { continue };
             let declared = self.device_defs.get(&inst.device_ty.name).and_then(|d| d.sections.needs.clone());
             let mut resolved: HashMap<String, NeedVal> = HashMap::new();
-            for (need_name, path) in &inst.needs {
+            for (need_name, wire) in &inst.needs {
+                // Audit D5: constant wiring (`addr = 0x76`) → NeedVal::Const,
+                // bound into the op scope like any other need.
+                let path = match wire {
+                    NeedWire::Const(v, _) => {
+                        resolved.insert(need_name.name.clone(), NeedVal::Const(*v));
+                        continue;
+                    }
+                    NeedWire::Path(p) => p,
+                };
                 let head = &path[0].name;
                 if let Some(target) = instances.get(head) {
                     // If the need is interface-typed, check conformance (D18).
@@ -1005,6 +1046,19 @@ impl Resolver {
                         }
                     }
                     resolved.insert(need_name.name.clone(), NeedVal::Device(target.clone()));
+                } else if head == "soc" {
+                    // `clock = soc.sysclk`-style wiring: clock sources are
+                    // structural (validated by the board), not instance refs.
+                } else {
+                    // Audit D5: a typo'd wiring target was silently dropped —
+                    // the need stayed unwired and failed later, far away.
+                    self.err(
+                        inst.span,
+                        format!(
+                            "instance '{}': `{}` is wired to unknown instance '{}'",
+                            inst.name.name, need_name.name, head
+                        ),
+                    );
                 }
             }
             self.instance_needs.insert(dev_id, resolved);
@@ -1464,7 +1518,35 @@ impl Resolver {
     /// is only reported once.  Returns `u32` as a recovery placeholder on error.
     fn resolve_type_expr_checked(&mut self, ty: &TypeExpr) -> SirType {
         self.check_type_expr(ty);
-        resolve_type_expr(ty)
+        let mut resolved = resolve_type_expr(ty);
+        // Audit D5: the pure resolver folds capacities with an EMPTY const
+        // environment — a B3 const capacity (`ring<u32, CAP>`) resolved to 0.
+        // Re-fold with the const env here (the checked path every declaration
+        // uses).
+        let refold = |n: &Expr, this: &mut Self| -> Option<u64> {
+            match const_eval(n, &this.const_env()) {
+                Some(ConstVal::Int(v)) => Some(v),
+                _ => None,
+            }
+        };
+        match (&mut resolved, &ty.kind) {
+            (SirType::Ring { cap, .. }, TypeKind::Ring(_, n))
+            | (SirType::Pool { cap, .. }, TypeKind::Pool(_, n))
+            | (SirType::Array { cap, .. }, TypeKind::Array(_, n))
+                if *cap == 0 =>
+            {
+                if let Some(v) = refold(n, self) {
+                    *cap = v as u32;
+                }
+            }
+            (SirType::Buffer { bytes }, TypeKind::Buffer(n)) if *bytes == 0 => {
+                if let Some(v) = refold(n, self) {
+                    *bytes = v as u32;
+                }
+            }
+            _ => {}
+        }
+        resolved
     }
 
     /// Emit the P7-3 hard error for an unknown/unsupported type annotation
@@ -1489,8 +1571,9 @@ impl Resolver {
                     );
                 }
             }
-            // `buffer<N>` is implemented (P7-5a); its `N` is validated at lowering.
-            TypeKind::Buffer(_) => {}
+            // Audit D5: a container capacity must fold to a positive constant
+            // — non-const N silently became capacity 0 (every op a no-op).
+            TypeKind::Buffer(n) => self.check_container_cap(n, ty.span),
             // Parsed by the grammar but not yet lowered — refuse rather than
             // silently treating them as `u32`.
             TypeKind::AnonEnum(_) => {
@@ -1498,8 +1581,9 @@ impl Resolver {
                     self.err(ty.span, "anonymous `enum { … }` types are not yet implemented");
                 }
             }
-            TypeKind::Ring(elem, _) | TypeKind::Pool(elem, _) | TypeKind::Array(elem, _) => {
-                self.check_type_expr(elem)
+            TypeKind::Ring(elem, n) | TypeKind::Pool(elem, n) | TypeKind::Array(elem, n) => {
+                self.check_type_expr(elem);
+                self.check_container_cap(n, ty.span);
             }
             TypeKind::Fixed(..) | TypeKind::Unit | TypeKind::Bytes => {}
         }
@@ -1609,23 +1693,46 @@ impl Resolver {
         let mut env: HashMap<String, ConstVal> = HashMap::new();
         // 1. interface property defaults.
         if let Some(idef) = self.interfaces.get(iface) {
-            for p in &idef.properties {
-                if let Some(def) = &p.default {
-                    if let Some(v) = const_eval(def, &HashMap::new()) {
-                        env.insert(p.name.name.clone(), v);
+            let props: Vec<(String, Option<Expr>)> = idef
+                .properties
+                .iter()
+                .map(|p| (p.name.name.clone(), p.default.clone()))
+                .collect();
+            for (name, def) in props {
+                if let Some(def) = def {
+                    match const_eval(&def, &HashMap::new()) {
+                        Some(v) => {
+                            env.insert(name, v);
+                        }
+                        // Audit D5: a non-const property value silently fell
+                        // out of the environment (masquerading as "undeclared").
+                        None => self.err(
+                            def.span,
+                            format!("interface `{iface}` property `{name}` default must be a compile-time constant (audit D5)"),
+                        ),
                     }
                 }
             }
         }
         // 2. the provider's declared values for this interface (override defaults).
         if let Some(dev) = self.device_defs.get(provider_ty) {
+            let mut vals: Vec<(String, Expr)> = Vec::new();
             for block in &dev.sections.provides {
                 if block.iface.name == iface {
                     for (k, vexpr) in &block.values {
-                        if let Some(v) = const_eval(vexpr, &HashMap::new()) {
-                            env.insert(k.name.clone(), v);
-                        }
+                        vals.push((k.name.clone(), vexpr.clone()));
                     }
+                }
+            }
+            for (k, vexpr) in vals {
+                match const_eval(&vexpr, &HashMap::new()) {
+                    Some(v) => {
+                        env.insert(k, v);
+                    }
+                    None => self.err(
+                        vexpr.span,
+                        format!("`provides {iface}` value `{k}` must be a compile-time constant (audit D5)"),
+                    ),
                 }
             }
         }
@@ -2647,7 +2754,13 @@ impl Resolver {
                     out.push(SirStmt::Assign { target: place, value: combined });
                 }
             }
-            ExprKind::Call { callee, args, named: _ } => {
+            ExprKind::Call { callee, args, named } => {
+                // Audit D5: named arguments parsed and were silently DROPPED.
+                if let Some((n, v)) = named.first() {
+                    let sp = v.span;
+                    let _ = n;
+                    self.err(sp, "named arguments are not supported in op calls — pass positionally (audit D5)");
+                }
                 if let ExprKind::Field(dev_expr, method) = &callee.kind {
                     if let Some(device_name) = expr_root_ident(dev_expr) {
                         match scope.lookup(device_name).cloned() {
@@ -2723,9 +2836,19 @@ impl Resolver {
                         }
                     }
                 }
+                // Audit D5: `?` on anything that is not a device-op call
+                // silently passed the value through.
+                self.err(
+                    expr.span,
+                    "`?` applies only to a fallible device-op call (§4.4) — this expression cannot fault",
+                );
                 self.lower_expr_emit(inner, scope, vars, out)
             }
-            ExprKind::Call { callee, args, .. } => {
+            ExprKind::Call { callee, args, named } => {
+                // Audit D5: named arguments parsed and were silently DROPPED.
+                if let Some((_, v)) = named.first() {
+                    self.err(v.span, "named arguments are not supported in op calls — pass positionally (audit D5)");
+                }
                 // §4.7 (audit B4): a bare-ident call to a declared pure fn
                 // inlines here (now() stays the intrinsic; device ops below).
                 if let ExprKind::Ident(fname) = &callee.kind {
@@ -3556,8 +3679,24 @@ impl Resolver {
             }
             ExprKind::Assign(_lhs, rhs) => self.lower_expr(rhs, scope),
             ExprKind::CompoundAssign(_, _, rhs) => self.lower_expr(rhs, scope),
-            ExprKind::Try(inner) => self.lower_expr(inner, scope), // fault `?` — Phase 1
-            ExprKind::Call { callee, args, named: _ } => {
+            ExprKind::Try(inner) => {
+                // Audit D5: `?` is only meaningful on a fallible op call — on
+                // anything else it silently passed the value through.
+                if !self.is_op_call_expr(inner, scope) {
+                    self.err(
+                        expr.span,
+                        "`?` applies only to a fallible device-op call (§4.4) — this expression cannot fault",
+                    );
+                }
+                self.lower_expr(inner, scope)
+            }
+            ExprKind::Call { callee, args, named } => {
+                // Audit D5: named arguments parsed and were silently DROPPED.
+                if let Some((n, v)) = named.first() {
+                    let sp = v.span;
+                    let _ = n;
+                    self.err(sp, "named arguments are not supported in op calls — pass positionally (audit D5)");
+                }
                 // `now()` — the current time as an `instant` (§4.5).
                 if is_now_call(callee) {
                     if !args.is_empty() {

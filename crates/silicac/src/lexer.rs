@@ -254,8 +254,32 @@ pub fn lex(src: &str) -> Result<Vec<Spanned<Token>>, LexError> {
                         i += 1;
                     }
                     ch => {
-                        s.push(ch as char);
-                        i += 1;
+                        // Audit D5: decode UTF-8 properly — `ch as char` on a
+                        // raw byte mangled every multi-byte character into
+                        // Latin-1 mojibake.
+                        if ch < 0x80 {
+                            s.push(ch as char);
+                            i += 1;
+                        } else {
+                            let len = match ch {
+                                0xC0..=0xDF => 2,
+                                0xE0..=0xEF => 3,
+                                0xF0..=0xF7 => 4,
+                                _ => {
+                                    return Err(LexError { offset: i, msg: "invalid UTF-8 in string literal".into() });
+                                }
+                            };
+                            let end = (i + len).min(bytes.len());
+                            match std::str::from_utf8(&bytes[i..end]) {
+                                Ok(chunk) => {
+                                    s.push_str(chunk);
+                                    i = end;
+                                }
+                                Err(_) => {
+                                    return Err(LexError { offset: i, msg: "invalid UTF-8 in string literal".into() });
+                                }
+                            }
+                        }
                     }
                 }
             }
