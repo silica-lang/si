@@ -835,8 +835,11 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       checks); unannotated lets size from the checked value type, literals keep
       width-from-value (byte+200 still traps at 8 bits). Residual (arith_* state,
       last Flexible catch-alls) → D4 hygiene. +3 tests; metal gates re-PASS.
-- [ ] D4 Perf/scale (M7): name interning; chained scopes (fixes the `atomic{}`
-      let-leak, `mod.rs:1640`); one-walk per-reaction cell sets; parser clone reduction.
+- [x] D4 Perf/scoping — PR #141. atomic{} child scope (let-leak closed, error +
+      leak-free-form tests); one-walk cell + register-file analyses (deterministic
+      order kept; 2000x200 module 0.41s→0.18s, quadratic term gone); D3 residual
+      (arith_* state) documented as retained hygiene; interning measured
+      unnecessary at current scales.
 - [ ] D5 Resolver paper-cuts batch (M9): needs-wiring errors at the instance span +
       `NeedVal::Const` wiring; named-arg handling; non-const container N = error (not
       cap 0); `?` on non-op = error; non-const `where` value = error; UTF-8 string
