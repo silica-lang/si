@@ -829,9 +829,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       progress; parse() stays first-error (compat); main renders ALL errors via
       the D1 renderers. +4 tests (incl. trailing-good-program survival +
       pathological termination).
-- [ ] D3 Typed-AST pass (M6): annotate every expr once; unify `value_type`/
-      `expr_sirtype`; kill the `Flexible` escape valve, lhs-only BinOp typing, and
-      mutable `arith_*` resolver state.
+- [x] D3 Typed-expression unification — PR #140. BinOps join BOTH operand sides
+      (lhs-only missized a_u8+b_u64 locals to 8 bits); op/fn calls carry declared
+      return types through value_type (Flexible no longer exempts them from sign
+      checks); unannotated lets size from the checked value type, literals keep
+      width-from-value (byte+200 still traps at 8 bits). Residual (arith_* state,
+      last Flexible catch-alls) → D4 hygiene. +3 tests; metal gates re-PASS.
 - [ ] D4 Perf/scale (M7): name interning; chained scopes (fixes the `atomic{}`
       let-leak, `mod.rs:1640`); one-walk per-reaction cell sets; parser clone reduction.
 - [ ] D5 Resolver paper-cuts batch (M9): needs-wiring errors at the instance span +
