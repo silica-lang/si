@@ -172,8 +172,11 @@ fn run(cfg: &Config) -> Result<(), String> {
         render(&[d])
     })?;
 
-    // ── 3. Parse ──────────────────────────────────────────────────────────────
-    let mut ast = parser::parse(tokens).map_err(|e| render(&[e]))?;
+    // ── 3. Parse (recovering, audit D2): report EVERY parse error at once ────
+    let (mut ast, parse_errs) = parser::parse_recovering(tokens);
+    if !parse_errs.is_empty() {
+        return Err(render(&parse_errs));
+    }
 
     // ── 3b. Prepend std-lib devices (gpio/timer …) as ordinary items (§2) ──────
     let std_items = silicac::load_std_items(&cfg.std_dir)?;

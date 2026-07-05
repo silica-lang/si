@@ -116,12 +116,71 @@ impl Parser {
     // ── Top level ───────────────────────────────────────────────────────────
 
     fn parse_module(&mut self) -> Result<Module, ParseError> {
-        let mut items = Vec::new();
-        while !self.at_end() {
-            let item = self.parse_item()?;
-            items.push(item);
+        let (module, mut errs) = self.parse_module_recovering();
+        match errs.is_empty() {
+            true => Ok(module),
+            false => Err(errs.remove(0)),
         }
-        Ok(Module { items })
+    }
+
+    /// §7.2 (audit D2): parse EVERY item, recovering at item boundaries — an
+    /// error records its diagnostic and synchronizes to the next top-level
+    /// item keyword (brace-depth 0), so one broken device no longer hides the
+    /// errors in the next three.  Returns the successfully-parsed items plus
+    /// all diagnostics.
+    fn parse_module_recovering(&mut self) -> (Module, Vec<ParseError>) {
+        let mut items = Vec::new();
+        let mut errs = Vec::new();
+        while !self.at_end() {
+            let before = self.pos;
+            match self.parse_item() {
+                Ok(item) => items.push(item),
+                Err(e) => {
+                    errs.push(e);
+                    self.sync_to_item(before);
+                }
+            }
+        }
+        (Module { items }, errs)
+    }
+
+    /// Skip forward to the start of the next top-level item: a keyword that
+    /// begins an item, seen at brace depth 0.  Guarantees progress (advances
+    /// at least one token past `before`) so recovery cannot loop.
+    fn sync_to_item(&mut self, before: usize) {
+        if self.pos == before {
+            self.advance(); // ensure progress even on a zero-consumption error
+        }
+        let mut depth = 0i32;
+        while let Some(tok) = self.peek() {
+            match tok {
+                Token::LBrace => depth += 1,
+                Token::RBrace => {
+                    depth -= 1;
+                    if depth < 0 {
+                        // A stray close: consume it and treat as depth 0 — the
+                        // next item keyword is still the best resync point.
+                        depth = 0;
+                    }
+                }
+                Token::KwProgram
+                | Token::KwDevice
+                | Token::KwBoard
+                | Token::KwInterface
+                | Token::KwOverlay
+                | Token::KwConst
+                | Token::KwFn
+                    if depth == 0 =>
+                {
+                    return;
+                }
+                Token::Ident(s) if depth == 0 && (s == "sim" || s == "safe_policy") => {
+                    return;
+                }
+                _ => {}
+            }
+            self.advance();
+        }
     }
 
     fn parse_item(&mut self) -> Result<Item, ParseError> {
@@ -2178,6 +2237,13 @@ impl Parser {
 pub fn parse(tokens: Vec<Spanned<Token>>) -> Result<Module, ParseError> {
     let mut p = Parser::new(tokens);
     p.parse_module()
+}
+
+/// §7.2 (audit D2): the recovering entry — parse every item, returning the
+/// module of successfully-parsed items and ALL diagnostics (empty = clean).
+pub fn parse_recovering(tokens: Vec<Spanned<Token>>) -> (Module, Vec<ParseError>) {
+    let mut p = Parser::new(tokens);
+    p.parse_module_recovering()
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────

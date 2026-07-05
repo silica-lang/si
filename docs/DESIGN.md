@@ -1697,7 +1697,10 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > excerpts by default and as JSON via `--error-format=json` (one object per diagnostic with
 > file/line/column/span/code/help — the agent-facing form).  Lex errors carry line:col like
 > every other stage.  Codes seeded on the named rules (SIL-003 buffer-by-reference, SIL-005
-> recursion); the remaining catalogue grows opportunistically.
+> recursion); the remaining catalogue grows opportunistically.  **Parser recovery (audit D2):**
+> the parser accumulates every diagnostic in one run, synchronizing to the next top-level item
+> keyword after an error — one broken device no longer hides the rest of the file (the strict
+> single-error entry remains for embedding).
 
 ### 7.2 Graph-aware debug info
 
