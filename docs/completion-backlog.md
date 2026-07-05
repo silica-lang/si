@@ -634,9 +634,13 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       metal `bus_grant_order`. +3 tests (C shape w/ per-exit restore, LLVM canary, sim
       reverse-enqueue tie). **Renode PASS**: bus_arbitration + bus_parity (C and llvm),
       bus_refire, metal_vs_sim.
-- [ ] A4 Typed locals/frame temps (H2) `[metal]`: thread SirType width into C locals
-      (`c.rs:438-441,519`) and LLVM frame globals (`llvm.rs:1059`); fixes `now()`
-      truncation on metal.
+- [x] A4 Typed locals/frame temps (H2) `[metal]` — PR #108. `SirReaction::locals`
+      table recorded by the resolver (lets, op args/results, okval, match temps,
+      ring.pop dsts); C sizes locals + frame members from it (uint64_t/int64_t for
+      64-bit), LLVM sizes frame globals (i64) + allocas authoritatively.
+      examples/instant_across_yield_nrf52840.si + harness/instant_frame.sh (6 s
+      through the 2^32 ns wrap). **Renode PASS** C + llvm (ok=11; truncating temp
+      froze at ~8) + 6 regression gates re-PASS.
 - [ ] A5 LLVM bus IRQ IPR (H3): mirror C's write (`c.rs:2237-2252`); canary: every
       enabled IRQ line has an IPR store (`tests/llvm_canary.rs`).
 - [ ] A6 Layer-3 safe-state (C3) `[metal]`: `__drive_safe()` from `__hardfault_decode`
