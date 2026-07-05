@@ -1120,3 +1120,64 @@ fn unenforceable_within_and_overflow_policies_are_metal_errors() {
     );
     assert!(silicac::backend::metal_enforceability(&sir3).is_empty());
 }
+
+#[test]
+fn a19_hardening_batch_shapes() {
+    // Audit A19: fault vectors decode, reserved vectors take the default
+    // handler (never address 0), the linker aligns the copy/zero regions, and
+    // sub-ms watchdog timeouts are rejected.
+    let sir = compile(BOOT);
+    let src = c::CBackend::with_target(Target::MetalNrf52840).emit(&sir);
+    assert!(src.contains("4  MemManage → Layer-3 decode (audit A19)"), "MemManage vector:\n{src}");
+    assert!(src.contains("5  BusFault → Layer-3 decode (audit A19)"), "BusFault vector:\n{src}");
+    assert!(src.contains("6  UsageFault → Layer-3 decode (audit A19)"), "UsageFault vector:\n{src}");
+    assert!(!src.contains("(void *)0,"), "no vector points at address 0:\n{src}");
+
+    let ld = c::emit_linker_script(&sir).expect("ld");
+    assert!(ld.contains(".data : { . = ALIGN(4); _sdata = .;"), "aligned .data markers:\n{ld}");
+    assert!(ld.contains(".bss  : { . = ALIGN(4); _sbss = .;"), "aligned .bss markers:\n{ld}");
+}
+
+#[test]
+fn sub_millisecond_watchdog_timeouts_are_rejected() {
+    // std where-constraint: timeout >= 1ms (the metal RLR is in whole ms; a
+    // 500us timeout truncated to RLR=0 — an immediately-expiring watchdog).
+    let src = r#"
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+  wdt0 : wdt at 0x4001_0000 { config { timeout = 500us } }
+}
+program p { use board demo as b  cell n : u32 = 0  every 100ms { n = n + 1 } }
+"#;
+    let std_items = silicac::load_std_items(&silicac::default_std_dir()).expect("std");
+    let tokens = silicac::lexer::lex(src).expect("lex");
+    let mut ast = silicac::parser::parse(tokens).expect("parse");
+    ast.items.splice(0..0, std_items);
+    let errs = silicac::resolver::resolve(&ast).expect_err("500us watchdog must be rejected");
+    assert!(errs.iter().any(|d| d.msg.contains("where")), "{errs:?}");
+}
+
+#[test]
+fn await_conditions_reject_64_bit_cells() {
+    // Audit A19: the await re-check runs unsynchronised in the tick ISR — a
+    // 64-bit cell there is a torn two-word load on Cortex-M4.
+    let src = r#"
+board b { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+program p {
+  use board b as dev
+  cell stamp : instant = 0
+  cell ok : u32 = 0
+  every 100ms { stamp = now() }
+  every 500ms on fault skip {
+    await stamp > 1ms within 50ms else fault timeout
+    ok = ok + 1
+  }
+}
+"#;
+    let std_items = silicac::load_std_items(&silicac::default_std_dir()).expect("std");
+    let tokens = silicac::lexer::lex(src).expect("lex");
+    let mut ast = silicac::parser::parse(tokens).expect("parse");
+    ast.items.splice(0..0, std_items);
+    let errs = silicac::resolver::resolve(&ast).expect_err("64-bit await cond must be rejected");
+    assert!(errs.iter().any(|d| d.msg.contains("64-bit cell 'stamp'")), "{errs:?}");
+}

@@ -17,6 +17,8 @@ device wdt implements watchdog {
   config {
     // §4.1 `where`-constraint, now enforced at instantiation: a system watchdog
     // window must be a positive, sub-second duration (durations lower to ns).
-    timeout : duration where timeout > 0ns and timeout <= 1s = 100ms
+    // ≥ 1ms: the metal reload register is in milliseconds — a sub-ms timeout
+    // truncated to RLR=0, an immediately-expiring watchdog (audit A19).
+    timeout : duration where timeout >= 1ms and timeout <= 1s = 100ms
   }
 }

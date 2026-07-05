@@ -1857,9 +1857,42 @@ impl Resolver {
                     within_ns: within.to_ns(),
                 });
             }
-            Stmt::Await { cond, within, fault_code, .. } => {
+            Stmt::Await { cond, within, fault_code, span } => {
                 // Suspending bounded wait (§5.2): re-check on a cadence — a small
                 // fraction of the budget — until `cond` holds or it elapses.
+                // Audit A19: the condition is deliberately re-checked OUTSIDE
+                // any critical (the wake-up pattern), in the TIMER2 tick's ISR
+                // context on metal — a 64-bit cell there is two 32-bit loads
+                // on Cortex-M4, so a concurrent writer could tear the read.
+                // Reject 64-bit cells in await conditions.
+                {
+                    fn find_wide_cell<'a>(e: &Expr, this: &Resolver, scope: &Scope, vars: &'a [SirVar]) -> Option<String> {
+                        match &e.kind {
+                            ExprKind::Ident(id) => {
+                                let wide = vars.iter().any(|v| {
+                                    v.name == id.name
+                                        && v.is_cell
+                                        && matches!(v.ty.scalar_bits_signed(), Some((64, _)))
+                                });
+                                wide.then(|| id.name.clone())
+                            }
+                            ExprKind::BinOp { lhs, rhs, .. } => find_wide_cell(lhs, this, scope, vars)
+                                .or_else(|| find_wide_cell(rhs, this, scope, vars)),
+                            ExprKind::Not(i) | ExprKind::Neg(i) | ExprKind::Cast(i, _) | ExprKind::Try(i) => {
+                                find_wide_cell(i, this, scope, vars)
+                            }
+                            _ => None,
+                        }
+                    }
+                    if let Some(name) = find_wide_cell(cond, self, scope, vars) {
+                        self.err(
+                            *span,
+                            format!(
+                                "an `await` condition may not read the 64-bit cell '{name}' — the unsynchronised re-check in the tick ISR can tear a two-word load (§5.2, audit A19); compare a 32-bit cell instead"
+                            ),
+                        );
+                    }
+                }
                 let cond = self.lower_expr_emit(cond, scope, vars, out);
                 let within_ns = within.to_ns();
                 let recheck_ns = (within_ns / 8).max(1_000); // ≥ 1µs cadence

@@ -2072,12 +2072,17 @@ impl LlvmBackend {
             "ptr @__default_handler".into(), // 2 NMI
             "ptr @HardFault_Handler".into(), // 3 HardFault
         ];
-        for _ in 4..=10 {
-            e.push("ptr null".into());
+        // Audit A19: fault vectors route to the Layer-3 decoder (same frame
+        // layout); reserved slots take the default handler, never address 0.
+        e.push("ptr @HardFault_Handler".into()); // 4 MemManage → Layer-3 decode
+        e.push("ptr @HardFault_Handler".into()); // 5 BusFault → Layer-3 decode
+        e.push("ptr @HardFault_Handler".into()); // 6 UsageFault → Layer-3 decode
+        for _ in 7..=10 {
+            e.push("ptr @__default_handler".into());
         }
         e.push("ptr @__default_handler".into()); // 11 SVCall
-        e.push("ptr null".into()); // 12
-        e.push("ptr null".into()); // 13
+        e.push("ptr @__default_handler".into()); // 12 reserved
+        e.push("ptr @__default_handler".into()); // 13 reserved
         e.push("ptr @__default_handler".into()); // 14 PendSV
         e.push("ptr @__default_handler".into()); // 15 SysTick (retired, P6-6)
         let max_irq = [
