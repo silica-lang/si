@@ -699,9 +699,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       §5.5 criticals raise via BASEPRI_MAX (never loosen an outer mask); basepri_byte
       clamped + resolver caps app priorities at 6 levels (0..=5). +2 tests.
       **Renode PASS**: metal_vs_sim + bus_arbitration (C and llvm).
-- [ ] A15 Backend hygiene (M10): LLVM volatile scheduler state (`llvm.rs:414,483,1054`);
-      frame-temp name-leak fix (`llvm.rs:514,1868`); identifier mangling/reserved-name
-      check both backends; host-C reaction locals declared.
+- [x] A15 Backend hygiene (M10) — PR #120. LLVM scheduler families volatile at all 41
+      sites (opt-safe now); frame-temp names evicted post-emission (valid-source-
+      invalid-IR shape canaried); hazardous identifiers (C keywords, main/handlers,
+      `__` prefix) rejected at declaration; host-C declares reaction locals + stdio
+      include matches the helper gate (host images verified with plain cc).
+      Renode BUILD=llvm metal_vs_sim/bus_arbitration/deadline_reset PASS.
 - [ ] A16 `retry` semantics (M4) `[metal]`: specify whole-handler re-run; clear frame on
       metal retry (`c.rs:686` vs `sim/mod.rs:812`); warn on pre-fault effects.
 - [ ] A17 Enforceability diagnostics (M3): error/warn when `within` or a non-coalesce
