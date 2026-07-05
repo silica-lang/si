@@ -3109,9 +3109,8 @@ impl Resolver {
     fn analyze_cells(&mut self, reactions: &mut [SirReaction], vars: &[SirVar]) {
         let cell_names: Vec<String> =
             vars.iter().filter(|v| v.is_cell).map(|v| v.name.clone()).collect();
-        if cell_names.is_empty() {
-            return;
-        }
+        // (Audit A13: no early return on empty cells — device register files
+        // are analyzed as implicit shared resources below regardless.)
 
         // touched_by[cell] = reactions that read or write it; ceiling = max prio.
         let mut touched: HashMap<String, Vec<usize>> = HashMap::new();
@@ -3133,6 +3132,35 @@ impl Resolver {
             .map(|(name, _)| (name.clone(), ceiling[name]))
             .collect();
 
+        // Audit A13: device register files are implicit shared resources.  A
+        // read-modify-write field store racing ANY other store to the same
+        // file loses updates (two reactions driving different pins of one
+        // GPIO `OUT` register — the canonical blink+button shape — could drop
+        // a pin write when one preempted the other between load and store; the
+        // sim's serialized activations could never show it).  A device whose
+        // register file is stored to by ≥ 2 reactions, at least one of them
+        // RMW, gets a ceiling; every storing statement is wrapped.
+        let mut dev_storers: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut dev_ceiling: HashMap<usize, u8> = HashMap::new();
+        let mut dev_any_rmw: HashMap<usize, bool> = HashMap::new();
+        let dev_ids: Vec<usize> = self.devices.iter().map(|d| d.id).collect();
+        for r in reactions.iter() {
+            for &d in &dev_ids {
+                let (stores, rmw) = stmts_reg_store(&r.body, d);
+                if stores {
+                    dev_storers.entry(d).or_default().push(r.id);
+                    let c = dev_ceiling.entry(d).or_insert(0);
+                    *c = (*c).max(r.priority);
+                    *dev_any_rmw.entry(d).or_default() |= rmw;
+                }
+            }
+        }
+        let shared_devs: HashMap<usize, u8> = dev_storers
+            .iter()
+            .filter(|(d, rs)| rs.len() >= 2 && dev_any_rmw.get(d).copied().unwrap_or(false))
+            .map(|(d, _)| (*d, dev_ceiling[d]))
+            .collect();
+
         // Wrap each shared-cell access in a priority-ceiling critical section.
         // An explicit `atomic { }` block is already a top-level `Critical` at this
         // point (lowering emits it with a placeholder ceiling); set its ceiling to
@@ -3145,21 +3173,35 @@ impl Resolver {
                 .into_iter()
                 .map(|stmt| match stmt {
                     SirStmt::Critical { body, .. } => {
-                        let c = cell_names
+                        let c_cells = cell_names
                             .iter()
                             .filter(|cell| stmts_touch_cell(&body, cell))
                             .filter_map(|cell| ceiling.get(cell).copied())
-                            .max()
-                            .unwrap_or(rprio);
+                            .max();
+                        // Audit A13: an `atomic {}` protecting register stores
+                        // takes the register-file ceiling too.
+                        let c_devs = dev_ids
+                            .iter()
+                            .filter(|&&d| stmts_reg_store(&body, d).0)
+                            .filter_map(|d| dev_ceiling.get(d).copied())
+                            .max();
+                        let c = c_cells.max(c_devs).unwrap_or(rprio);
                         SirStmt::Critical { ceiling: c, body }
                     }
                     stmt => {
-                        let ceil = shared
+                        let cell_ceil = shared
                             .iter()
                             .filter(|(cell, _)| stmt_touches_cell(&stmt, cell))
                             .map(|(_, &c)| c)
                             .max();
-                        match ceil {
+                        // Audit A13: statements storing to a shared register
+                        // file get the same treatment as shared-cell touches.
+                        let dev_ceil = shared_devs
+                            .iter()
+                            .filter(|(&d, _)| stmt_reg_store(&stmt, d).0)
+                            .map(|(_, &c)| c)
+                            .max();
+                        match cell_ceil.max(dev_ceil) {
                             Some(c) => SirStmt::Critical { ceiling: c, body: vec![stmt] },
                             None => stmt,
                         }

@@ -234,3 +234,116 @@ fn per_field_w1c_in_an_rw_register_lowers_to_a_single_write() {
     let out_rw = emit_metal(&program(rw, "clearflag"));
     assert!(out_rw.contains("__v = *__p"), "plain rw field is a read-modify-write:\n{out_rw}");
 }
+
+
+/// Audit A13 helper: resolve with the std lib, expect success.
+fn resolve_str(src: &str) -> SirModule {
+    let std_items = silicac::load_std_items(&silicac::default_std_dir()).expect("std");
+    let tokens = lexer::lex(src).expect("lex");
+    let mut ast = parser::parse(tokens).expect("parse");
+    ast.items.splice(0..0, std_items);
+    resolver::resolve(&ast)
+        .unwrap_or_else(|e| panic!("resolve: {:?}", e.iter().map(|d| &d.msg).collect::<Vec<_>>()))
+}
+
+// ─── Audit A13: shared register files get priority-ceiling protection ────────
+
+#[test]
+fn two_reactions_on_one_port_get_a_register_file_ceiling() {
+    // H4: reaction A (every, prio 1) sets pin 5, reaction B (button, prio 2)
+    // sets pin 6 — same GPIO OUT register, NO shared cell.  B preempting A
+    // between A's load and store lost B's pin write; the sim's serialized
+    // activations never showed it.  Both RMW stores must now sit in a
+    // priority-ceiling critical at the storers' max priority.
+    let src = r#"
+board nucleo {
+  soc s { memory { flash : region at 0x0 size 512K   sram : region at 0x2000_0000 size 96K } clocks { sysclk : clock_source = 84MHz } }
+  gpio_a : gpio at 0x4002_0000 { needs { clock = soc.sysclk } }
+  gpio_c : gpio at 0x4002_0800 { needs { clock = soc.sysclk } }
+  led1 : gpio.pin = gpio_a.pin(5)  as output
+  led2 : gpio.pin = gpio_a.pin(6)  as output
+  btn  : gpio.pin = gpio_c.pin(13) as input pulling up
+}
+program app {
+  use board nucleo as b
+  let l1 = b.led1
+  let l2 = b.led2
+  let button = b.btn
+  every 500ms { l1.set(true) }
+  on button.falling { l2.set(true) }
+}
+sim app_sim for app { inject btn.falling at 700ms  run until 1200ms }
+"#;
+    let sir = resolve_str(src);
+    // Both reactions' pin stores are wrapped at the ceiling (prio 2).
+    for r in &sir.reactions {
+        let wrapped = r.body.iter().any(|s| matches!(
+            s,
+            silicac::sir::SirStmt::Critical { ceiling: 2, body } if !body.is_empty()
+        ));
+        assert!(wrapped, "reaction {} must wrap its shared-port store:\n{:#?}", r.id, r.body);
+    }
+    // And the sim still runs it (criticals are markers there).
+    let trace = silicac::sim::run(&sir).render(&sir);
+    assert!(trace.contains("critical-enter (ceiling 2)"), "{trace}");
+}
+
+#[test]
+fn a_single_owner_port_stays_section_free() {
+    // Mirror of the cells' single-owner proof: one reaction driving one port
+    // gets NO register-file critical.
+    let src = r#"
+board nucleo {
+  soc s { memory { flash : region at 0x0 size 512K   sram : region at 0x2000_0000 size 96K } clocks { sysclk : clock_source = 84MHz } }
+  gpio_a : gpio at 0x4002_0000 { needs { clock = soc.sysclk } }
+  led1 : gpio.pin = gpio_a.pin(5) as output
+}
+program app {
+  use board nucleo as b
+  let l1 = b.led1
+  every 500ms { l1.set(true) }
+}
+sim app_sim for app { run until 1200ms }
+"#;
+    let sir = resolve_str(src);
+    let r = &sir.reactions[0];
+    assert!(
+        !r.body.iter().any(|s| matches!(s, silicac::sir::SirStmt::Critical { .. })),
+        "single-owner port must stay section-free:\n{:#?}",
+        r.body
+    );
+}
+
+#[test]
+fn the_runtime_typestate_cell_is_in_the_concurrency_graph() {
+    // Audit F7 also flagged the generated __dev*_state cell; it is a real
+    // `is_cell` SirVar, so the cell analysis covers it — verify: two reactions
+    // touching the same device's typestate share the cell with a ceiling.
+    let src = r#"
+device thermostat {
+  regs { CTRL : reg32 at 0x00 access rw { enable: bit[0] }  TEMP : reg32 at 0x04 access ro {} }
+  states { idle, ready }
+  ops {
+    op power_on() -> () { CTRL.enable = 1  become ready }
+    op read() when ready -> u32 { return TEMP }
+  }
+}
+board demo {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+  t : thermostat at 0x4000_5000
+}
+program app {
+  use board demo as b
+  let dev = b.t
+  cell n : u32 = 0
+  every 50ms { dev.power_on() }
+  every 100ms { let v = dev.read()  n = n + 1 }
+}
+sim app_sim for app { run until 250ms }
+"#;
+    let sir = resolve_str(src);
+    let info = sir.cells.iter().find(|c| c.name.starts_with("__dev") && c.name.ends_with("_state"))
+        .expect("state cell in the analysis");
+    assert!(!info.single_owner, "state cell is shared by both reactions: {info:?}");
+    assert!(info.touched_by.len() >= 2, "{info:?}");
+}
