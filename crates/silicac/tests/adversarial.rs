@@ -183,3 +183,64 @@ fn fixed_type_wider_than_a_register_is_rejected() {
     let msg2 = parse_err("program p { cell x : fixed<40,40> = 1.5 }");
     assert!(msg2.contains("does not fit an integer register"), "{msg2}");
 }
+
+// ─── Audit A12: duplicate definitions are diagnostics, never last-win ────────
+
+fn resolve_errs(src: &str) -> Vec<String> {
+    let std_items = silicac::load_std_items(&silicac::default_std_dir()).expect("std");
+    let tokens = lexer::lex(src).expect("lex");
+    let mut ast = parser::parse(tokens).expect("parse");
+    ast.items.splice(0..0, std_items);
+    match resolver::resolve(&ast) {
+        Ok(_) => vec![],
+        Err(e) => e.into_iter().map(|d| d.msg).collect(),
+    }
+}
+
+const DUP_BOARD: &str = r#"
+board demo { soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } } }
+"#;
+
+#[test]
+fn duplicate_cells_are_rejected_not_width_confused() {
+    // The audit's verified repro: `cell x : u32` + `cell x : u8` compiled with
+    // NO diagnostic — and arithmetic on `x` was checked at u32 width, so the
+    // u8 cell never trapped (300 without overflow), defeating SIL-004.
+    let src = format!(
+        "{DUP_BOARD}\nprogram p {{ use board demo as dev\n  cell x : u32 = 1\n  cell x : u8 = 200\n  every 100ms {{ x = x + 100 }} }}"
+    );
+    let errs = resolve_errs(&src);
+    assert!(errs.iter().any(|m| m.contains("duplicate declaration of 'x'")), "{errs:?}");
+}
+
+#[test]
+fn a_cell_shadowing_the_board_alias_is_rejected() {
+    let src = format!(
+        "{DUP_BOARD}\nprogram p {{ use board demo as b\n  cell b : u32 = 1\n  every 100ms {{ b = b + 1 }} }}"
+    );
+    let errs = resolve_errs(&src);
+    assert!(errs.iter().any(|m| m.contains("duplicate declaration of 'b'")), "{errs:?}");
+}
+
+#[test]
+fn duplicate_devices_boards_ops_states_and_instances_are_rejected() {
+    // Top-level types: the second definition silently replaced the first.
+    let src = format!(
+        "device d1 {{ regs {{ CTRL : reg32 at 0x00 access rw {{}} }} }}\ndevice d1 {{ regs {{ OTHER : reg32 at 0x04 access rw {{}} }} }}\n{DUP_BOARD}\nprogram p {{ use board demo as dev  cell n : u32 = 0  every 100ms {{ n = n + 1 }} }}"
+    );
+    assert!(resolve_errs(&src).iter().any(|m| m.contains("duplicate device definition 'd1'")));
+
+    // Ops + states within one device.
+    let src2 = format!(
+        "device d2 {{ regs {{ CTRL : reg32 at 0x00 access rw {{ en: bit[0] }} }} states {{ a, a }} ops {{ op go() -> () {{ CTRL.en = 1 }} op go() -> () {{ CTRL.en = 0 }} }} }}\n{DUP_BOARD}\nprogram p {{ use board demo as dev  cell n : u32 = 0  every 100ms {{ n = n + 1 }} }}"
+    );
+    let errs2 = resolve_errs(&src2);
+    assert!(errs2.iter().any(|m| m.contains("duplicate state 'a'")), "{errs2:?}");
+    assert!(errs2.iter().any(|m| m.contains("duplicate op 'go'")), "{errs2:?}");
+
+    // Board instances.
+    let src3 = format!(
+        "device d3 {{ regs {{ CTRL : reg32 at 0x00 access rw {{}} }} }}\nboard bb {{ soc s {{ memory {{ flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K }} clocks {{ sysclk : clock_source = 64MHz }} }}\n  x0 : d3 at 0x4000_0000\n  x0 : d3 at 0x4000_1000\n}}\nprogram p {{ use board bb as dev  cell n : u32 = 0  every 100ms {{ n = n + 1 }} }}"
+    );
+    assert!(resolve_errs(&src3).iter().any(|m| m.contains("duplicate instance 'x0'")));
+}

@@ -179,6 +179,14 @@ throughout the document; every snippet is meant to parse under it.
 > all three consumers compare identically — previously `t < 0` on an `s32` was TRUE on C-metal
 > and FALSE on the sim (raw) and LLVM (`icmp ult`), a silent three-way divergence.  The sim also
 > sign-extends casts to signed targets.  Gate: `harness/signed_cmp.sh` (C and `BUILD=llvm`).
+>
+> **Duplicate definitions are diagnostics (audit 2026-07-04 A12).** Program-level names (cells,
+> `let`s, `use` aliases — one namespace), top-level `device`/`interface`/`board` definitions,
+> per-device op and state names, and board instance names all reject duplicates with spanned
+> errors.  They previously last-won silently — worse, a duplicate cell's arithmetic was checked
+> at the FIRST declaration's width while the second's binding was used, so a duplicate
+> `cell x : u8` never trapped (defeating SIL-004).  The check surfaced two real alias/cell
+> collisions in the existing test corpus.
 
 ### 3.2 A leaf device: `uart`
 

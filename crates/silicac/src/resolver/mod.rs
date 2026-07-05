@@ -316,14 +316,22 @@ impl Resolver {
         // ── Pre-pass: collect type declarations ──
         for item in &module.items {
             match item {
+                // Audit A12: duplicate top-level definitions used to silently
+                // last-win (the second `device foo` replaced the first).
                 Item::Device(d) => {
-                    self.device_defs.insert(d.name.name.clone(), d.clone());
+                    if self.device_defs.insert(d.name.name.clone(), d.clone()).is_some() {
+                        self.err(d.name.span, format!("duplicate device definition '{}' (audit A12)", d.name.name));
+                    }
                 }
                 Item::Interface(i) => {
-                    self.interfaces.insert(i.name.name.clone(), i.clone());
+                    if self.interfaces.insert(i.name.name.clone(), i.clone()).is_some() {
+                        self.err(i.name.span, format!("duplicate interface definition '{}' (audit A12)", i.name.name));
+                    }
                 }
                 Item::Board(b) => {
-                    self.boards.insert(b.name.name.clone(), b.clone());
+                    if self.boards.insert(b.name.name.clone(), b.clone()).is_some() {
+                        self.err(b.name.span, format!("duplicate board definition '{}' (audit A12)", b.name.name));
+                    }
                 }
                 _ => {}
             }
@@ -402,6 +410,21 @@ impl Resolver {
 
         let mut vars: Vec<SirVar> = Vec::new();
 
+        // Audit A12: program-level names (cells, `let`s, `use` aliases) share
+        // one namespace; a duplicate used to silently last-win — worse, the
+        // first declaration's TYPE kept driving arithmetic width while the
+        // second's binding was used, so a duplicate `cell x : u8` was checked
+        // at the first `x`'s width and never trapped.
+        let mut declared_names: HashMap<String, Span> = HashMap::new();
+        let mut declare = |errs: &mut Vec<Diag>, name: &str, span: Span| {
+            if declared_names.insert(name.to_string(), span).is_some() {
+                errs.push(Diag::new(
+                    span,
+                    format!("duplicate declaration of '{name}' in this program (audit A12)"),
+                ));
+            }
+        };
+
         // First pass: declarations.
         for item in &prog.items {
             match item {
@@ -416,8 +439,12 @@ impl Resolver {
                         SafePolicy::Reset => SirSafePolicy::Reset,
                     };
                 }
-                ProgramItem::UseDecl(u) => self.resolve_use(u, &mut scope),
+                ProgramItem::UseDecl(u) => {
+                    declare(&mut self.errors, &u.alias.name, u.span);
+                    self.resolve_use(u, &mut scope)
+                }
                 ProgramItem::LetDecl(l) => {
+                    declare(&mut self.errors, &l.name.name, l.name.span);
                     // A `let` whose initialiser names a board pin / device instance
                     // is a compile-time alias, not storage.
                     if let Some(pin) = self.try_resolve_pin_expr(&l.init, &scope) {
@@ -450,6 +477,7 @@ impl Resolver {
                     }
                 }
                 ProgramItem::CellDecl(c) => {
+                    declare(&mut self.errors, &c.name.name, c.name.span);
                     let ty = self.resolve_type_expr_checked(&c.ty);
                     // §4.3: a cell's initialiser must fit its declared type.
                     self.check_literal_range(sirtype_valtype(&ty), &c.init, c.init.span);
@@ -675,6 +703,13 @@ impl Resolver {
                     Vec::new()
                 }
             };
+            if instance_ids.contains_key(&inst.name.name) {
+                self.err(
+                    inst.span,
+                    format!("duplicate instance '{}' on this board (audit A12)", inst.name.name),
+                );
+                continue;
+            }
             let id = self.devices.len();
             self.devices.push(SirDevice {
                 id,
@@ -1021,6 +1056,24 @@ impl Resolver {
             .as_ref()
             .map(|s| s.states.iter().map(|i| i.name.clone()).collect())
             .unwrap_or_default();
+        // Audit A12: duplicate state / op names in one device silently
+        // last-won (`find_op` returned whichever the iteration order picked).
+        if let Some(states) = &d.sections.states {
+            let mut seen = std::collections::HashSet::new();
+            for st in &states.states {
+                if !seen.insert(st.name.clone()) {
+                    self.err(st.span, format!("duplicate state '{}' in device '{}' (audit A12)", st.name, d.name.name));
+                }
+            }
+        }
+        if let Some(ops) = &d.sections.ops {
+            let mut seen = std::collections::HashSet::new();
+            for OpsItem::Op(op) in &ops.items {
+                if !seen.insert(op.name.name.clone()) {
+                    self.err(op.name.span, format!("duplicate op '{}' in device '{}' (audit A12)", op.name.name, d.name.name));
+                }
+            }
+        }
         let Some(ops) = &d.sections.ops else { return };
         for OpsItem::Op(op) in &ops.items {
             if let Some(when) = &op.when {

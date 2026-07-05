@@ -40,7 +40,7 @@ fn buffer_type_now_compiles() {
     // P7-5a replaced P7-3's `buffer<N>` "not yet implemented" placeholder with a
     // real bounded byte buffer — declaring one is no longer an error (behaviour is
     // covered by tests/buffer.rs).
-    let src = program("  cell b : buffer<8> = 0\n  every 100ms { b.set(0, 1) }");
+    let src = program("  cell buf : buffer<8> = 0\n  every 100ms { buf.set(0, 1) }");
     let tokens = lexer::lex(&src).expect("lex");
     let ast = parser::parse(tokens).expect("parse");
     assert!(resolver::resolve(&ast).is_ok(), "buffer<N> must compile after P7-5a");
@@ -93,7 +93,7 @@ fn an_unknown_type_is_reported_exactly_once() {
 fn a_valid_program_still_compiles() {
     // Guard against over-rejection: the built-in types must all still resolve.
     let src = program(
-        "  cell a : u8 = 0\n  cell b : s16 = 0\n  cell c : fixed<16,16> = 0\n  \
+        "  cell a : u8 = 0\n  cell b2 : s16 = 0\n  cell c : fixed<16,16> = 0\n  \
          cell d : ring<u32,4> = 0\n  cell e : bool = 0\n  cell f : instant = 0\n  \
          every 100ms {\n    a = a\n  }",
     );

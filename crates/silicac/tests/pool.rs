@@ -50,13 +50,13 @@ fn alloc_set_get_count_cap_round_trip() {
 fn alloc_hands_out_distinct_slots_then_the_exhausted_sentinel() {
     let t = trace(&program(
         "  cell p : pool<u32, 2> = 0\n  cell n : u32 = 0\n  \
-         cell a : u32 = 9\n  cell b : u32 = 9\n  cell exh : u32 = 9\n  \
+         cell a : u32 = 9\n  cell b2 : u32 = 9\n  cell exh : u32 = 9\n  \
          every 100ms {\n    n = n + 1\n    match n {\n      1 => {\n        \
-         a = p.alloc()\n        b = p.alloc()\n        exh = p.alloc()\n      }\n      _ => {}\n    }\n  }",
+         a = p.alloc()\n        b2 = p.alloc()\n        exh = p.alloc()\n      }\n      _ => {}\n    }\n  }",
     ));
     let j = t.join("\n");
     assert!(t.iter().any(|l| l.contains("cell a = 0")), "first alloc = 0:\n{j}");
-    assert!(t.iter().any(|l| l.contains("cell b = 1")), "second alloc = 1:\n{j}");
+    assert!(t.iter().any(|l| l.contains("cell b2 = 1")), "second alloc = 1:\n{j}");
     // Exhausted: the third alloc on a cap-2 pool returns the sentinel `cap` (= 2).
     assert!(t.iter().any(|l| l.contains("cell exh = 2")), "exhausted alloc must return the sentinel cap=2:\n{j}");
 }
