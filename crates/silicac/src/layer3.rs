@@ -228,6 +228,7 @@ mod tests {
             deadline_ns: None,
             overflow: SirOverflow::Coalesce,
             when_state,
+            locals: vec![],
         }
     }
 

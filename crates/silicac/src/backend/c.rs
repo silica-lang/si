@@ -441,8 +441,12 @@ impl CBackend {
             // Declare reaction-local temporaries (`__busN`, `__rN`, op-inlining
             // `__argN`, …) that the sim keeps in its activation frame; globals
             // (cells / module `let`s) are declared module-wide already.
+            // Audit A4: sized from the resolver's recorded local types — a
+            // 64-bit local (`instant`, `u64`) used to be silently truncated.
+            let ltypes: std::collections::HashMap<&str, &SirType> =
+                reaction.locals.iter().map(|(n, t)| (n.as_str(), t)).collect();
             for name in self.collect_reaction_temps(reaction) {
-                self.line(&format!("uint32_t {} = 0U;", name));
+                self.line(&format!("{} {} = 0;", local_c_type(ltypes.get(name.as_str()).copied()), name));
             }
         }
         // A non-yielding reaction can still fault via a `poll` timeout (§3.2); if
@@ -511,6 +515,11 @@ impl CBackend {
         // suspended on an await, so the TIMER2 tick — not the bus IRQ — resumes it) and
         // `__await_deadline` (its `within` countdown, separate from the watchdog).
         let temps = self.collect_reaction_temps(reaction);
+        // Audit A4: frame members sized from the recorded local types — a
+        // 64-bit temp crossing a yield (`let t0 = now()` before a suspension)
+        // used to be silently truncated to 32 bits.
+        let ltypes: std::collections::HashMap<&str, &SirType> =
+            reaction.locals.iter().map(|(n, t)| (n.as_str(), t)).collect();
         self.line(&format!("/* {} — IRQ-driven yielding reaction (§5.2) */", comment));
         self.line("static volatile struct {");
         self.indent += 1;
@@ -522,7 +531,7 @@ impl CBackend {
             self.line("uint32_t __await_deadline; /* await `within` countdown (TIMER2 ticks) */");
         }
         for t in &temps {
-            self.line(&format!("uint32_t {};", t));
+            self.line(&format!("{} {};", local_c_type(ltypes.get(t.as_str()).copied()), t));
         }
         self.indent -= 1;
         self.line(&format!("}} {} = {{0}};", frame));
@@ -2786,6 +2795,18 @@ pub fn body_has_bus(stmts: &[SirStmt]) -> bool {
 /// The reactions that issue a `BusXfer` on controller `device` (P6-9), as
 /// `(reaction_id, priority)` sorted by priority descending then id ascending —
 /// the arbitration order when the bus frees.
+/// Audit A4: C type for a reaction-local / frame temp.  64-bit types keep
+/// their width (`uint64_t`/`int64_t`) — an `instant` local used to truncate —
+/// while narrower scalars stay the historical `uint32_t` (a narrow value in a
+/// wider local is safe; only the 64→32 truncation was a bug).
+fn local_c_type(ty: Option<&SirType>) -> &'static str {
+    match ty.and_then(|t| t.scalar_bits_signed()) {
+        Some((64, true)) => "int64_t",
+        Some((64, false)) => "uint64_t",
+        _ => "uint32_t",
+    }
+}
+
 pub fn bus_contenders(module: &SirModule, device: usize) -> Vec<(usize, u8)> {
     let mut v: Vec<(usize, u8)> = module
         .reactions
@@ -3161,6 +3182,7 @@ mod tests {
                 deadline_ns: None,
                 overflow: SirOverflow::Coalesce,
                 when_state: vec![],
+        locals: vec![],
             }],
             ..Default::default()
         };
@@ -3184,6 +3206,7 @@ mod tests {
                 deadline_ns: None,
                 overflow: SirOverflow::Coalesce,
                 when_state: vec![],
+        locals: vec![],
             }],
             ..Default::default()
         };

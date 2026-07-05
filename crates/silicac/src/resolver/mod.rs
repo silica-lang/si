@@ -172,6 +172,12 @@ pub struct Resolver {
     /// §4.1/D07 static typestate: device id → its provable current state within
     /// the reaction being lowered (cleared at each reaction boundary).
     device_states: HashMap<usize, String>,
+    /// Audit A4: SIR types of the current reaction's local temporaries (user
+    /// `let`s, op-inline args/results, match temps), recorded at creation and
+    /// attached to the `SirReaction` so the metal backends size declarations
+    /// and cross-yield frame members correctly (64-bit locals used to be
+    /// silently truncated to 32 bits).
+    local_types: HashMap<String, SirType>,
     /// §4.1/D07 persistent typestate (audit #35 P2-2): device id → the state
     /// established during `on sys.start` (the boot-time, runs-first state writer).
     /// Non-`sys.start` reactions are seeded with this instead of starting from the
@@ -263,6 +269,7 @@ impl Resolver {
             tmp_counter: 0,
             op_result: Vec::new(),
             device_states: HashMap::new(),
+            local_types: HashMap::new(),
             persistent_states: HashMap::new(),
             inlining: Vec::new(),
             pending_match_code: None,
@@ -939,6 +946,7 @@ impl Resolver {
         } else {
             self.device_states = self.persistent_states.clone();
         }
+        self.local_types.clear(); // audit A4: per-reaction local type table
         let body = self.lower_block(&r.body, scope, vars);
         if is_sys_start {
             // Publish the boot configuration so later reactions can rely on it.
@@ -960,7 +968,11 @@ impl Resolver {
         let mut when_state: Vec<(usize, String)> =
             self.device_states.iter().map(|(d, s)| (*d, s.clone())).collect();
         when_state.sort_by_key(|(d, _)| *d);
-        Some(SirReaction { id, trigger, body, priority, disposition, yields, deadline_ns, overflow, when_state })
+        // Audit A4: hand the recorded local types to the backends, sorted for
+        // deterministic codegen.
+        let mut locals: Vec<(String, SirType)> = self.local_types.drain().collect();
+        locals.sort_by(|a, b| a.0.cmp(&b.0));
+        Some(SirReaction { id, trigger, body, priority, disposition, yields, deadline_ns, overflow, when_state, locals })
     }
 
     /// §4.1/D07 — validate a device's typestate declarations: every op `when S`
@@ -1654,6 +1666,7 @@ impl Resolver {
                 self.set_arith_ty(&ty);
                 let value = self.lower_expr_emit(&l.init, scope, vars, out);
                 self.restore_arith(saved);
+                self.local_types.insert(l.name.name.clone(), ty.clone()); // audit A4
                 scope.insert(&l.name.name, Binding::Local(l.name.name.clone(), ty));
                 out.push(SirStmt::Assign { target: SirPlace::Var(l.name.name.clone()), value });
             }
@@ -1843,6 +1856,8 @@ impl Resolver {
 
         let m = self.fresh("match");
         let matched = self.fresh("matched");
+        let scrut_ty = self.expr_sirtype(scrutinee, scope);
+        self.local_types.insert(m.clone(), scrut_ty); // audit A4
         let scrut_val = self.lower_expr_emit(scrutinee, scope, vars, out);
         out.push(SirStmt::Assign { target: SirPlace::Var(m.clone()), value: scrut_val });
         out.push(SirStmt::Assign { target: SirPlace::Var(matched.clone()), value: SirExpr::U64(0) });
@@ -1968,6 +1983,8 @@ impl Resolver {
         }
 
         let value_tmp = self.fresh("okval");
+        let ok_ty = self.resolve_type_expr_checked(&op.ret.ty);
+        self.local_types.insert(value_tmp.clone(), ok_ty); // audit A4
         out.push(SirStmt::Assign { target: SirPlace::Var(value_tmp.clone()), value: val });
 
         let matched = self.fresh("matched");
@@ -2231,6 +2248,17 @@ impl Resolver {
 
     /// Lower a ring op used as a **statement** (§5.3): `r.push(v)` enqueues;
     /// `r.pop()` discards the dequeued value.
+    /// Audit A4: a `ring.pop()` destination temp takes the ring's element
+    /// width (an 8-byte element would otherwise truncate through the default
+    /// 32-bit local).
+    fn record_ring_elem_type(&mut self, dst: &str, cell: &str, vars: &[SirVar]) {
+        if let Some(v) = vars.iter().find(|v| v.name == cell) {
+            if let SirType::Ring { elem_bytes: 8, .. } = v.ty {
+                self.local_types.insert(dst.to_string(), SirType::U64);
+            }
+        }
+    }
+
     fn lower_ring_stmt(&mut self, cell: &str, method: &str, args: &[Expr], span: Span, scope: &mut Scope, vars: &[SirVar], out: &mut Vec<SirStmt>) {
         match method {
             "push" => {
@@ -2243,6 +2271,7 @@ impl Resolver {
             }
             "pop" => {
                 let dst = self.fresh("ringpop");
+                self.record_ring_elem_type(&dst, cell, vars); // audit A4
                 out.push(SirStmt::RingPop { ring: cell.to_string(), dst });
             }
             other => self.err(span, format!("ring has no op '{other}' (expected push/pop/len/is_empty/is_full)")),
@@ -2255,6 +2284,7 @@ impl Resolver {
         match method {
             "pop" => {
                 let dst = self.fresh("ringpop");
+                self.record_ring_elem_type(&dst, cell, _vars); // audit A4
                 out.push(SirStmt::RingPop { ring: cell.to_string(), dst: dst.clone() });
                 SirExpr::Load(dst)
             }
@@ -2491,6 +2521,7 @@ impl Resolver {
             let tmp = self.fresh("arg");
             out.push(SirStmt::Assign { target: SirPlace::Var(tmp.clone()), value: v });
             let p_ty = self.resolve_type_expr_checked(&p.ty);
+            self.local_types.insert(tmp.clone(), p_ty.clone()); // audit A4
             inner.insert(&p.name.name, Binding::Local(tmp, p_ty));
         }
         if let Some(needs) = self.instance_needs.get(&inst.device).cloned() {
@@ -2510,6 +2541,8 @@ impl Resolver {
             inner.insert(&name, Binding::Reg(ri));
         }
         let result = self.fresh("r");
+        let ret_ty = self.resolve_type_expr_checked(&op.ret.ty);
+        self.local_types.insert(result.clone(), ret_ty); // audit A4
         out.push(SirStmt::Assign { target: SirPlace::Var(result.clone()), value: SirExpr::U64(0) });
         self.op_result.push(result.clone());
         for stmt in &op.body.stmts {

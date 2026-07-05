@@ -178,6 +178,10 @@ pub struct LlvmBackend {
     /// timeout (P5-3): the reaction's Layer-2 disposition, routed when `__faulted`
     /// is set.  `None` outside such a reaction.
     current_disposition: Option<SirDisposition>,
+    /// Audit A4: the current reaction's recorded local types (name → bits,
+    /// signed), from `SirReaction::locals` — authoritative for local allocas
+    /// and cross-yield frame globals (a 64-bit temp used to be emitted i32).
+    reaction_locals: HashMap<String, (u32, bool)>,
     /// Stack of saved-BASEPRI SSA names for the `Critical` sections currently
     /// being lowered (audit A2): an early-exit disposition emitted inside a
     /// critical must restore the *outermost* saved baseline before `ret`, or
@@ -230,6 +234,7 @@ impl LlvmBackend {
             frame: None,
             cells: std::collections::HashSet::new(),
             current_disposition: None,
+            reaction_locals: HashMap::new(),
             crit_saved: Vec::new(),
             retry_loop: None,
             deadline_ticks: HashMap::new(),
@@ -394,6 +399,15 @@ impl LlvmBackend {
         if metal {
             // Metal: `Reset_Handler` does real startup (.data/.bss/pins + GPIOTE)
             // + runs `sys.start` + programs TIMER2/TIMER1, then idles.  No `@main`.
+            // Audit A4: the handler inlines every `sys.start` body — merge their
+            // recorded local types so allocas are sized correctly.
+            self.reaction_locals = module
+                .reactions
+                .iter()
+                .filter(|r| matches!(r.trigger, SirTrigger::SysStart))
+                .flat_map(|r| r.locals.iter())
+                .filter_map(|(n, t)| t.scalar_bits_signed().map(|(b, sg)| (n.clone(), (store_bits(b), sg))))
+                .collect();
             self.lower_reset_handler(module, &sys, timer.as_ref(), &events, needs_tick);
         } else {
             // Host: `@main` runs every `on sys.start` body, in order.
@@ -547,7 +561,17 @@ impl LlvmBackend {
     /// `%__faulted` flag + the Layer-2 disposition routing — a `Retry` disposition
     /// wraps the body in a bounded re-run loop, as the yielding path does.
     /// Mirrors the C `emit_reaction_fn` fault wrapper.
+    /// Audit A4: load a reaction's recorded local types before lowering it.
+    fn set_reaction_locals(&mut self, r: &SirReaction) {
+        self.reaction_locals = r
+            .locals
+            .iter()
+            .filter_map(|(n, t)| t.scalar_bits_signed().map(|(b, s)| (n.clone(), (store_bits(b), s))))
+            .collect();
+    }
+
     fn lower_reaction_fn(&mut self, r: &SirReaction) {
+        self.set_reaction_locals(r); // audit A4
         let sig = format!("void @__reaction_{}()", r.id);
         let metal = self.target == Target::MetalNrf52840;
         let has_poll = metal && crate::backend::c::body_has_poll(&r.body);
@@ -1082,6 +1106,7 @@ impl LlvmBackend {
     /// (`@__react_N_run`) + a coalescing trigger entry (`@__reaction_N`),
     /// mirroring the C `emit_yielding_reaction_metal`.
     fn emit_yielding_metal(&mut self, reaction: &SirReaction) {
+        self.set_reaction_locals(reaction); // audit A4
         let n = reaction.id;
         let prefix = format!("__rf_{}_", n);
 
@@ -1109,8 +1134,12 @@ impl LlvmBackend {
             self.globals.push_str(&format!("@{p}await = global i32 0\n@{p}await_deadline = global i32 0\n", p = prefix));
         }
         for t in &temps {
-            self.globals.push_str(&format!("@{}{} = global i32 0\n", prefix, t));
-            self.vars.insert(t.clone(), (32, false, true));
+            // Audit A4: size the cross-yield frame global from the recorded
+            // local type — a 64-bit temp (e.g. `let t0 = now()` crossing a
+            // suspension) used to be emitted `i32` and silently truncated.
+            let (bits, signed) = self.reaction_locals.get(t).copied().unwrap_or((32, false));
+            self.globals.push_str(&format!("@{}{} = global i{} 0\n", prefix, t, bits));
+            self.vars.insert(t.clone(), (bits, signed, true));
         }
         let temp_set: HashSet<String> = temps.iter().cloned().collect();
         self.frame = Some((prefix.clone(), temp_set));
@@ -1975,8 +2004,14 @@ impl LlvmBackend {
             match stmt {
                 SirStmt::Assign { target: SirPlace::Var(name), value } => {
                     if !self.vars.contains_key(name) {
-                        let bits = store_bits(self.natural_bits(value));
-                        self.vars.insert(name.clone(), (bits, false, false));
+                        // Audit A4: the resolver's recorded type is authoritative;
+                        // fall back to inferring from the first assigned value.
+                        let (bits, signed) = self
+                            .reaction_locals
+                            .get(name)
+                            .copied()
+                            .unwrap_or_else(|| (store_bits(self.natural_bits(value)), false));
+                        self.vars.insert(name.clone(), (bits, signed, false));
                         self.allocas
                             .push_str(&format!("  %{}.addr = alloca i{}\n", name, bits));
                     }
@@ -1986,8 +2021,10 @@ impl LlvmBackend {
                 // backend collecting RingPop dst as a reaction temp).
                 SirStmt::RingPop { dst, .. } => {
                     if !self.vars.contains_key(dst) {
-                        self.vars.insert(dst.clone(), (32, false, false));
-                        self.allocas.push_str(&format!("  %{}.addr = alloca i32\n", dst));
+                        let (bits, signed) =
+                            self.reaction_locals.get(dst).copied().unwrap_or((32, false));
+                        self.vars.insert(dst.clone(), (bits, signed, false));
+                        self.allocas.push_str(&format!("  %{}.addr = alloca i{}\n", dst, bits));
                     }
                 }
                 // `let h = pool.alloc()` (P7-5b): same as pop — the handle dst is a

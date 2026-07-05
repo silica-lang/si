@@ -26,6 +26,7 @@ fn reaction(body: Vec<SirStmt>) -> SirReaction {
         deadline_ns: None,
         overflow: SirOverflow::Coalesce,
         when_state: vec![],
+        locals: vec![],
     }
 }
 
@@ -1439,5 +1440,47 @@ fn metal_early_exit_dispositions_restore_basepri() {
         "fault terminal inside a critical must restore basepri:\n{}",
         ll
     );
+    assert_no_c_isms(&ll);
+}
+
+#[test]
+fn metal_sixty_four_bit_frame_temps_are_i64() {
+    // Audit A4 — LLVM mirror: a 64-bit cross-yield temp gets an i64 frame
+    // global (it used to be `global i32`, silently truncating instants).
+    let mut m = module(vec![cell("ok", SirType::U32, 0)], vec![]);
+    let mut rx = reaction(vec![
+        SirStmt::Assign { target: SirPlace::Var("t0".into()), value: SirExpr::Now },
+        SirStmt::BusXfer {
+            device: 0,
+            op: "read_reg".into(),
+            args: vec![SirExpr::U64(0x76), SirExpr::U64(0xFA)],
+            dst: "__bus".into(),
+            propagate: false,
+            fault_codes: vec![],
+            code_dst: None,
+        },
+        SirStmt::Assign { target: SirPlace::Var("ok".into()), value: SirExpr::Load("t0".into()) },
+    ]);
+    rx.id = 1;
+    rx.trigger = SirTrigger::EveryNs(500_000_000);
+    rx.yields = true;
+    rx.locals = vec![("t0".into(), SirType::Instant)];
+    m.reactions.push(rx);
+    let reg = |name: &str, off: u64| SirReg {
+        name: name.into(),
+        offset: off,
+        width: 32,
+        access: SirRegAccess::Rw,
+        reset: 0,
+    };
+    m.devices.push(SirDevice {
+        id: 0,
+        name: "i2c0".into(),
+        base_addr: Some(0x4000_3000),
+        kind: SirDeviceKind::Generic,
+        regs: vec![reg("CR", 0x0), reg("SR", 0x4), reg("SA", 0x8), reg("RA", 0xC), reg("DR", 0x10)],
+    });
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    assert!(ll.contains("@__rf_1_t0 = global i64 0"), "instant frame temp must be i64:\n{}", ll);
     assert_no_c_isms(&ll);
 }
