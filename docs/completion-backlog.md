@@ -705,8 +705,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       `__` prefix) rejected at declaration; host-C declares reaction locals + stdio
       include matches the helper gate (host images verified with plain cc).
       Renode BUILD=llvm metal_vs_sim/bus_arbitration/deadline_reset PASS.
-- [ ] A16 `retry` semantics (M4) `[metal]`: specify whole-handler re-run; clear frame on
-      metal retry (`c.rs:686` vs `sim/mod.rs:812`); warn on pre-fault effects.
+- [x] A16 `retry` semantics (M4) `[metal]` — PR #121. Spec'd in §4.4 (whole-handler
+      re-run, fresh locals, no rollback of pre-fault effects; non-idempotent-prefix
+      lint deferred to D1 severities). Both backends zero frame temps / locals on
+      every retry attempt (sim parity). NEW harness/bus_retry.sh: mock FaultBits
+      injects a real NAK on metal, retry recovers — **Renode PASS** C + llvm (draft
+      also accidentally validated A8's retries-exhausted→Layer-3).
 - [ ] A17 Enforceability diagnostics (M3): error/warn when `within` or a non-coalesce
       overflow policy can't be enforced on the target (non-yielding, no watchdog —
       `c.rs:160-174,653-669`); in-flight flag for non-yielding entries; fix
