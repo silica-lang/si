@@ -375,6 +375,9 @@ impl LlvmBackend {
         // Host keeps `llvm.readcyclecounter`.
         if uses_now {
             self.globals.push_str("@__now_high = global i32 0\n@__tick_last = global i32 0\n");
+            if metal {
+                self.emit_now_fn();
+            }
         }
         // `within` deadlines (P5-4) — enforced on metal only when a watchdog
         // exists (the reset mechanism), and only for yielding reactions (a
@@ -2619,6 +2622,38 @@ impl LlvmBackend {
     /// (so no reaction runs during/after the safe writes), run `@__drive_safe`,
     /// then spin in `wfi` forever.  Ends the current block in a self-loop; the
     /// caller decides whether the wider statement stream is terminated.
+    /// `@__now_ns` (§4.5/P6-6, audit A7): live 1 µs TIMER2 counter + software
+    /// wrap high word, read under a seqlock (retry if the tick bumped the high
+    /// word mid-read) with pending-wrap inference (`lo < __tick_last` means the
+    /// counter wrapped before the lowest-priority tick could bump the word).
+    fn emit_now_fn(&mut self) {
+        let tb = crate::backend::c::TICK_TIMER_BASE;
+        let cap = tb + 0x040 + 4; // TASKS_CAPTURE[1]
+        let cc = tb + 0x540 + 4; // CC[1]
+        let mut f = String::new();
+        f.push_str("define i64 @__now_ns() {\nentry:\n  br label %retry\nretry:\n");
+        f.push_str("  %hi = load volatile i32, ptr @__now_high\n");
+        f.push_str("  %last = load volatile i32, ptr @__tick_last\n");
+        f.push_str(&format!("  %capp = inttoptr i64 {} to ptr\n", cap));
+        f.push_str("  store volatile i32 1, ptr %capp ; TASKS_CAPTURE[1]\n");
+        f.push_str(&format!("  %ccp = inttoptr i64 {} to ptr\n", cc));
+        f.push_str("  %lo = load volatile i32, ptr %ccp ; CC[1] (live us)\n");
+        f.push_str("  %hi2 = load volatile i32, ptr @__now_high\n");
+        f.push_str("  %same = icmp eq i32 %hi, %hi2\n");
+        f.push_str("  br i1 %same, label %infer, label %retry ; seqlock (audit A7)\n");
+        f.push_str("infer:\n");
+        f.push_str("  %wrapped = icmp ult i32 %lo, %last ; wrap before the tick bumped\n");
+        f.push_str("  %hip1 = add i32 %hi, 1\n");
+        f.push_str("  %hiadj = select i1 %wrapped, i32 %hip1, i32 %hi\n");
+        f.push_str("  %lo64 = zext i32 %lo to i64\n");
+        f.push_str("  %hi64 = zext i32 %hiadj to i64\n");
+        f.push_str("  %hish = shl i64 %hi64, 32\n");
+        f.push_str("  %us = or i64 %hish, %lo64\n");
+        f.push_str("  %ns = mul i64 %us, 1000 ; us -> ns\n");
+        f.push_str("  ret i64 %ns\n}\n\n");
+        self.functions.push_str(&f);
+    }
+
     fn emit_drive_safe_and_halt(&mut self, kind: u32, comment: &str) {
         // §5.6 (audit A6): every fault path funnels through the single entry
         // point (latch → drive → declared policy).  The trailing loop is dead
@@ -3027,28 +3062,11 @@ impl LlvmBackend {
             // intrinsic (i64), never a libc `clock_gettime`.
             SirExpr::Now => {
                 if self.target == Target::MetalNrf52840 {
-                    let tb = crate::backend::c::TICK_TIMER_BASE;
-                    let cap = tb + 0x040 + 4; // TASKS_CAPTURE[1]
-                    let cc = tb + 0x540 + 4; // CC[1]
-                    let capp = self.fresh();
-                    self.inst(&format!("{} = inttoptr i64 {} to ptr", capp, cap));
-                    self.inst(&format!("store volatile i32 1, ptr {} ; TASKS_CAPTURE[1]", capp));
-                    let ccp = self.fresh();
-                    self.inst(&format!("{} = inttoptr i64 {} to ptr", ccp, cc));
-                    let lo = self.fresh();
-                    self.inst(&format!("{} = load volatile i32, ptr {} ; CC[1] (live us)", lo, ccp));
-                    let lo64 = self.fresh();
-                    self.inst(&format!("{} = zext i32 {} to i64", lo64, lo));
-                    let hi = self.fresh();
-                    self.inst(&format!("{} = load i32, ptr @__now_high", hi));
-                    let hi64 = self.fresh();
-                    self.inst(&format!("{} = zext i32 {} to i64", hi64, hi));
-                    let hish = self.fresh();
-                    self.inst(&format!("{} = shl i64 {}, 32", hish, hi64));
-                    let us = self.fresh();
-                    self.inst(&format!("{} = or i64 {}, {}", us, hish, lo64));
+                    // Audit A7: the seqlock + wrap-inference lives in the shared
+                    // @__now_ns (emitted once) — the inline read had a torn
+                    // window around the 2^32 µs wrap.
                     let t = self.fresh();
-                    self.inst(&format!("{} = mul i64 {}, 1000 ; us -> ns", t, us));
+                    self.inst(&format!("{} = call i64 @__now_ns()", t));
                     self.convert(&t, 64, want, false)
                 } else {
                     self.declare("declare i64 @llvm.readcyclecounter()");

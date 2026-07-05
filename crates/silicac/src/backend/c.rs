@@ -380,11 +380,23 @@ impl CBackend {
                 self.line("/* now() — live 1us TIMER2 counter + software wrap high word (§4.5/P6-6) */");
                 self.line("static volatile uint32_t __now_high = 0U; /* counter wraps (each = 2^32 us) */");
                 self.line("static volatile uint32_t __tick_last = 0U; /* prev tick counter (wrap detect) */");
+                // Audit A7: the unsynchronised read had a torn window around
+                // the 2^32 µs wrap (~71.6 min) — new-lo/old-high jumped time
+                // back ~71 min (or forward, the other tear).  Seqlock read
+                // (hi / lo / re-check hi, retry on change) + pending-wrap
+                // inference: if the captured counter is below the last tick
+                // sample, the counter wrapped but the (lowest-priority) 1 ms
+                // tick hasn't bumped `__now_high` yet — account for it locally.
                 self.line("static uint64_t __now_ns(void) {");
                 self.indent += 1;
-                self.line(&format!("*(volatile uint32_t *)0x{:08x}UL = 1UL; /* TASKS_CAPTURE[1] */", cap));
-                self.line(&format!("uint32_t __lo = *(volatile uint32_t *)0x{:08x}UL; /* CC[1] (live us) */", cc));
-                self.line("uint32_t __hi = __now_high;");
+                self.line("uint32_t __hi, __lo, __last;");
+                self.line("do { /* seqlock (audit A7) */");
+                self.line("    __hi = __now_high;");
+                self.line("    __last = __tick_last;");
+                self.line(&format!("    *(volatile uint32_t *)0x{:08x}UL = 1UL; /* TASKS_CAPTURE[1] */", cap));
+                self.line(&format!("    __lo = *(volatile uint32_t *)0x{:08x}UL; /* CC[1] (live us) */", cc));
+                self.line("} while (__hi != __now_high);");
+                self.line("if (__lo < __last) { __hi++; } /* wrap seen before the tick bumped it */");
                 self.line("return (((uint64_t)__hi << 32) | (uint64_t)__lo) * UINT64_C(1000); /* us -> ns */");
                 self.indent -= 1;
                 self.line("}");

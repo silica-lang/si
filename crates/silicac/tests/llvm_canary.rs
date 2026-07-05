@@ -1560,3 +1560,20 @@ fn metal_enter_safe_state_latches_and_applies_the_policy() {
     assert!(ll.contains("store volatile i32 1396786757, ptr @__latch_magic"), "latch arm:\n{}", ll);
     assert_no_c_isms(&ll);
 }
+
+#[test]
+fn metal_now_fn_is_a_seqlock_with_wrap_inference() {
+    // Audit A7 — LLVM mirror: `now()` calls the shared @__now_ns, which
+    // seqlock-retries on a moved high word and infers a pending wrap.
+    let m = module(
+        vec![cell("stamp", SirType::Instant, 0)],
+        vec![SirStmt::Assign { target: SirPlace::Var("stamp".into()), value: SirExpr::Now }],
+    );
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    assert!(ll.contains("define i64 @__now_ns()"), "shared now fn:\n{}", ll);
+    assert!(ll.contains("call i64 @__now_ns()"), "use sites call it:\n{}", ll);
+    assert!(ll.contains("br i1 %same, label %infer, label %retry ; seqlock (audit A7)"), "seqlock retry:\n{}", ll);
+    assert!(ll.contains("%wrapped = icmp ult i32 %lo, %last"), "wrap inference:\n{}", ll);
+    assert!(ll.contains("%hiadj = select i1 %wrapped"), "adjusted high word:\n{}", ll);
+    assert_no_c_isms(&ll);
+}
