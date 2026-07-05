@@ -103,6 +103,16 @@ pub fn metal_enforceability(module: &crate::sir::SirModule) -> Vec<String> {
         })
     }
     let mut errs = Vec::new();
+    // Audit A19: the metal watchdog reload register is programmed in whole
+    // milliseconds — a sub-ms timeout truncates to RLR = 0 (immediate expiry).
+    if let Some(ns) = module.watchdog_timeout_ns {
+        if ns < 1_000_000 {
+            errs.push(format!(
+                "watchdog timeout {} ns is below the 1 ms metal reload granularity (RLR would be 0 — immediate expiry; audit A19)",
+                ns
+            ));
+        }
+    }
     for r in &module.reactions {
         let suspends = r.yields || has_await(&r.body);
         if r.deadline_ns.is_some() {

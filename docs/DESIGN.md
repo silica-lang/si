@@ -1348,6 +1348,14 @@ system watchdog; windowed/multi-stage watchdogs are deferred-not-foreclosed (§1
 > condition exactly once — hardware status bits that change mid-spin can satisfy a poll on metal
 > that faults in sim.  Gate: `harness/poll_time.sh` (C and `BUILD=llvm`) — a 30 ms budget costs
 > ~30 ms (heartbeat retention 121/150), not seconds.
+> **Metal hardening batch (audit 2026-07-04 A19):** MemManage/BusFault/UsageFault vector to the
+> Layer-3 decoder (same frame layout) and no vector slot holds address 0; the generated linker
+> script aligns the `.data`/`.bss` copy/zero regions (`ALIGN(4)`); sub-millisecond watchdog
+> timeouts are rejected (std `where timeout >= 1ms` + a backend belt — the ms reload register
+> truncated them to an immediately-expiring 0); a 64-bit cell in an `await` condition is a
+> compile error (the unsynchronised tick-ISR re-check can tear a two-word Cortex-M4 load).
+> The I²C SR fault-bit map stays hard-coded until P8-C3 replaces the name-convention lowering
+> with real controller op bodies.
 >
 > **Status (Layer-3 drive + policy + latch — audit 2026-07-04 A6).** The three §5.6 promises this
 > section makes are now implemented on both backends. (1) **Layer 3 drives safe:** the HardFault

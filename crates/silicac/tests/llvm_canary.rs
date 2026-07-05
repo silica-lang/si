@@ -1756,3 +1756,19 @@ fn metal_retry_clears_frame_temps() {
     assert!(ll.contains("ptr @__rf_1_t0 ; audit A16"), "retry must zero the frame temp:\n{}", ll);
     assert_no_c_isms(&ll);
 }
+
+#[test]
+fn metal_vector_table_has_no_null_entries() {
+    // Audit A19: fault vectors decode via HardFault; reserved slots take the
+    // default handler — nothing vectors to address 0.
+    let m = module(
+        vec![cell("n", SirType::U32, 0)],
+        vec![SirStmt::Assign { target: SirPlace::Var("n".into()), value: SirExpr::U64(1) }],
+    );
+    let ll = LlvmBackend::with_target(Target::MetalNrf52840).emit(&m);
+    let table = ll.split("@__vectors").nth(1).expect("vector table");
+    let table = table.split("section \".vectors\"").next().unwrap();
+    assert!(!table.contains("ptr null"), "no null vectors:\n{}", table);
+    assert!(table.matches("ptr @HardFault_Handler").count() >= 4, "fault vectors decode:\n{}", table);
+    assert_no_c_isms(&ll);
+}

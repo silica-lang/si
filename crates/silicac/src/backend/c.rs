@@ -2293,12 +2293,19 @@ impl CBackend {
             ("__default_handler".into(), "2  NMI".into()),
             ("HardFault_Handler".into(), "3  HardFault".into()),
         ];
-        for i in 4..=10 {
-            entries.push(("0".into(), format!("{}  reserved", i)));
+        // Audit A19: vectors 4-6 (MemManage/BusFault/UsageFault) route to the
+        // HardFault decoder — same exception-frame layout, so the Layer-3
+        // decode works if anything ever enables them via SHCSR; the reserved
+        // slots take the default handler instead of vectoring to address 0.
+        entries.push(("HardFault_Handler".into(), "4  MemManage → Layer-3 decode (audit A19)".into()));
+        entries.push(("HardFault_Handler".into(), "5  BusFault → Layer-3 decode (audit A19)".into()));
+        entries.push(("HardFault_Handler".into(), "6  UsageFault → Layer-3 decode (audit A19)".into()));
+        for i in 7..=10 {
+            entries.push(("__default_handler".into(), format!("{}  reserved (audit A19)", i)));
         }
         entries.push(("__default_handler".into(), "11 SVCall".into()));
-        entries.push(("0".into(), "12".into()));
-        entries.push(("0".into(), "13".into()));
+        entries.push(("__default_handler".into(), "12 reserved (audit A19)".into()));
+        entries.push(("__default_handler".into(), "13 reserved (audit A19)".into()));
         entries.push(("__default_handler".into(), "14 PendSV".into()));
         entries.push(("__default_handler".into(), "15 SysTick (retired, P6-6)".into()));
         // External IRQs (index 16 + n).  Extend to the highest line used by GPIOTE
@@ -3299,8 +3306,8 @@ pub fn emit_linker_script(module: &SirModule) -> Result<String, String> {
     let _ = writeln!(s, "  .vectors : {{ KEEP(*(.vectors)) }} > FLASH");
     let _ = writeln!(s, "  .text    : {{ *(.text*) *(.rodata*) }} > FLASH");
     let _ = writeln!(s, "  _sidata = LOADADDR(.data);");
-    let _ = writeln!(s, "  .data : {{ _sdata = .; *(.data*) _edata = .; }} > RAM AT > FLASH");
-    let _ = writeln!(s, "  .bss  : {{ _sbss = .; *(.bss*) *(COMMON) _ebss = .; }} > RAM");
+    let _ = writeln!(s, "  .data : {{ . = ALIGN(4); _sdata = .; *(.data*) . = ALIGN(4); _edata = .; }} > RAM AT > FLASH");
+    let _ = writeln!(s, "  .bss  : {{ . = ALIGN(4); _sbss = .; *(.bss*) *(COMMON) . = ALIGN(4); _ebss = .; }} > RAM");
     // §5.6 fault latch (audit A6): NOLOAD + outside _sbss.._ebss so startup
     // neither loads nor zeroes it — it must survive a reset.
     let _ = writeln!(s, "  .noinit (NOLOAD) : {{ . = ALIGN(4); *(.noinit) }} > RAM");
