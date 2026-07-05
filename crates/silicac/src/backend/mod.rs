@@ -79,3 +79,53 @@ mod tests {
         assert_eq!(opt_override_flag(None), None);
     }
 }
+
+/// Audit 2026-07-04 A17 — declared-but-unenforceable semantics are a compile
+/// error on the metal target, not a silent no-op.  Two cases the backends
+/// cannot deliver today:
+///  * `within <d>` needs (a) a declared watchdog — the reset mechanism the
+///    deadline rides on — and (b) a suspending (yielding/await) reaction; a
+///    non-yielding body runs to completion in its ISR with no mid-handler
+///    check (§4.5/§5.6).
+///  * a non-default `on overflow` policy (`drop_newest`/`fault`) needs the
+///    yielding trigger entry's in-flight tracking; a non-yielding reaction
+///    executes in zero scheduler-visible time and coalesces by construction
+///    (§5.1/D02; the sim's zero-time boundary is documented in §7.1).
+/// The host simulator enforces both exactly, so this check is metal-only.
+pub fn metal_enforceability(module: &crate::sir::SirModule) -> Vec<String> {
+    use crate::sir::{SirOverflow, SirStmt};
+    fn has_await(stmts: &[SirStmt]) -> bool {
+        stmts.iter().any(|s| match s {
+            SirStmt::Await { .. } => true,
+            SirStmt::If { then, .. } => has_await(then),
+            SirStmt::Critical { body, .. } => has_await(body),
+            _ => false,
+        })
+    }
+    let mut errs = Vec::new();
+    for r in &module.reactions {
+        let suspends = r.yields || has_await(&r.body);
+        if r.deadline_ns.is_some() {
+            if module.watchdog_device.is_none() {
+                errs.push(format!(
+                    "reaction #{}: `within` requires a declared watchdog on the metal target (the deadline's reset mechanism; §4.5/§5.6, audit A17)",
+                    r.id
+                ));
+            }
+            if !suspends {
+                errs.push(format!(
+                    "reaction #{}: `within` on a non-suspending reaction is not enforceable on metal — the body runs to completion in its ISR with no mid-handler check (§4.5, audit A17)",
+                    r.id
+                ));
+            }
+        }
+        if !suspends && r.overflow != SirOverflow::Coalesce {
+            errs.push(format!(
+                "reaction #{}: `on overflow {}` is not enforceable for a non-suspending reaction on metal (it coalesces by construction; §5.1/D02, audit A17)",
+                r.id,
+                match r.overflow { SirOverflow::DropNewest => "drop_newest", _ => "fault" }
+            ));
+        }
+    }
+    errs
+}
