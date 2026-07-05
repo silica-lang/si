@@ -687,9 +687,13 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       defs, per-device ops + states, board instances. Kills the verified width-confusion
       repro (dup u8 cell checked at u32 width → no trap). Caught 2 real collisions in
       the test corpus. (Var id-keying folded into D3/D4 — duplicates now can't exist.)
-- [ ] A13 Shared-register RMW protection (H4) `[metal]`: device register file as
-      implicit cell in ceiling analysis, and/or OUTSET/OUTCLR lowering for nRF GPIO;
-      typestate cell (`__dev*_state`) joins the graph.
+- [x] A13 Shared-register RMW protection (H4) `[metal]` — PR #118. Register files are
+      implicit shared resources in the §5.5 analysis: ≥2 storers with ≥1 RMW ⇒ storing
+      stmts wrap at the storers' max-priority ceiling; single-owner ports stay proven
+      section-free; atomic{} takes register ceilings. Typestate cell verified already
+      in-graph (is_cell). +3 tests; two-pins-no-cell probe emits BASEPRI-wrapped RMWs.
+      **Renode PASS**: metal_vs_sim (C+llvm), bus_parity, typestate_runtime.
+      (OUTSET/OUTCLR lowering = future optimization, superseded by ceilings.)
 - [ ] A14 NVIC/priority hardening (H7 landmines) `[metal]`: GPIOTE IPR = max not
       last-write (`c.rs:2219-2229`, `llvm.rs:800`); error at >7 priority levels
       (`c.rs:111`); `BASEPRI_MAX` for criticals.
