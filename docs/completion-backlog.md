@@ -789,8 +789,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
 - [ ] C3b Migrate bus arbitration + fault-match onto in-language bodies; retire the
       abstract i2c_controller's name-convention lowering + MockBusController once
       the sim grows a TWI model (or fold into C7's drift sweep).
-- [ ] C4 Real watchdog (H9) `[metal]`: nRF52840 WDT (CRV/RR[0]/TASKS_START) std device
-      + backend support; retire `MockWatchdog.cs` from the gate.
+- [x] C4 Real watchdog — PR #134. std/nrf_wdt.si (real map: CRV ticks/RREN/START/
+      RR0 + 0x6E524635 key); shared backend::wdt_protocol derives feed/start from
+      register names (nRF or abstract), all 3 feed sites x both backends. NEW
+      harness/real_wdt.sh vs Renode's OWN NRF52840_Watchdog: wedged bus → REAL
+      machine reset (canary-seed detection), healthy → no reset; PASS C+llvm,
+      discriminating both directions. Legacy gates re-PASS. +3 tests.
 - [ ] C5 Sim parity boundary (M1): document zero-time/non-preemptive limits in
       §7.1/book; seeded interleaving-exploration sim mode permuting at
       cell-access/critical boundaries (regression net for A3/A13).
