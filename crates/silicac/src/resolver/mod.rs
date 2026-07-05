@@ -1559,7 +1559,9 @@ impl Resolver {
     /// (default Q16.16): `round(mantissa * 2^F / 10^scale)` (§4.3 P0-3b).
     fn fixed_lit_raw(&self, mantissa: u64, scale: u32) -> u64 {
         let f = self.arith_frac.unwrap_or(16) as u32;
-        let pow10 = 10u128.pow(scale);
+        // The lexer bounds fractional digits at 19 (audit A9); checked_pow is
+        // belt-and-braces so an adversarial AST cannot panic here either.
+        let pow10 = 10u128.checked_pow(scale).unwrap_or(u128::MAX);
         (((mantissa as u128) * (1u128 << f) + pow10 / 2) / pow10) as u64
     }
     /// Set the arithmetic context from a target type (so a fixed target's frac

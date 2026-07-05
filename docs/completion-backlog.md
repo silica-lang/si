@@ -666,9 +666,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       declared policy. Was behaviorally `skip` (sim traced-and-continued; metal
       bare-returned, no trace). +3 tests, examples/escalate.si; Renode regression
       (metal_vs_sim, bus_parity, fault_match, safe_policy) PASS; DESIGN §4.4 updated.
-- [ ] A9 Front-end robustness (H10): checked mul/pow in duration/freq/fixed literal
-      lexing (`lexer.rs:130,317,339`); parser depth limit (~256); EOF/zero-width span
-      fixes; cargo-fuzz target over lex→parse→resolve.
+- [x] A9 Front-end robustness (H10) — PR #114. All literal scaling checked (duration/
+      size/freq/fixed; to_ns saturates as belt-and-braces; resolver u128 mirror too);
+      expression recursion bounded at 256 (parse_expr + parse_unary); EOF errors anchor
+      at file end. NEW tests/adversarial.rs (8 regressions incl. the 3 verified panic
+      repros + 50k-paren/not crashes) + fuzz/fuzz_targets/frontend.rs (cargo-fuzz over
+      lex→parse→resolve). Front-end only; no Renode delta.
 - [ ] A10 Range-check hardware-facing literals (H10): `bit[264]`, `pin(261)`, irq,
       retry max, alt_fn — spanned errors instead of silent `as u8` (`parser.rs:727`,
       `mod.rs:843`).

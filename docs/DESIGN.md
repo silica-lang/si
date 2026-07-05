@@ -159,6 +159,14 @@ edit        = "set" path "=" expr
 The rest of this section shows real `.si` against this grammar. The same grammar is used
 throughout the document; every snippet is meant to parse under it.
 
+> **Front-end robustness (audit 2026-07-04 A9).** The lexer and parser are panic-clean on
+> adversarial source: literal scaling (durations, sizes, frequencies, fixed-point fractions) is
+> checked arithmetic with diagnostics instead of multiply/pow overflow panics; expression
+> recursion is bounded (256 levels — a 50k-deep `((((…` is a clean error, not a stack overflow);
+> "unexpected EOF" errors anchor at the end of the file rather than 1:1.  Regressions live in
+> `tests/adversarial.rs`; a `cargo fuzz` target (`fuzz/fuzz_targets/frontend.rs`) drives the
+> whole lex→parse→resolve pipeline for continuous fuzzing.
+
 ### 3.2 A leaf device: `uart`
 
 A *leaf* device is backed directly by memory-mapped registers. It declares four sections —

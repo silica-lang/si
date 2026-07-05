@@ -122,13 +122,21 @@ pub enum DurationUnit {
 }
 
 impl DurationUnit {
-    pub fn to_ns(self, value: u64) -> u64 {
+    /// ns-per-unit factor.
+    pub fn factor(self) -> u64 {
         match self {
-            DurationUnit::Ns => value,
-            DurationUnit::Us => value * 1_000,
-            DurationUnit::Ms => value * 1_000_000,
-            DurationUnit::S => value * 1_000_000_000,
+            DurationUnit::Ns => 1,
+            DurationUnit::Us => 1_000,
+            DurationUnit::Ms => 1_000_000,
+            DurationUnit::S => 1_000_000_000,
         }
+    }
+
+    /// The lexer rejects duration literals whose ns value would overflow
+    /// (audit A9), so every lexed token converts exactly; saturate as
+    /// belt-and-braces so an adversarially-built AST still cannot panic.
+    pub fn to_ns(self, value: u64) -> u64 {
+        value.saturating_mul(self.factor())
     }
 }
 
@@ -313,8 +321,14 @@ pub fn lex(src: &str) -> Result<Vec<Spanned<Token>>, LexError> {
                     offset: start,
                     msg: format!("invalid fixed-point literal '{}.{}'", num_str, frac),
                 })?;
+                // Audit A9: `10u64.pow(scale)` panicked at ≥ 20 fractional
+                // digits — checked end to end now.
+                let pow = 10u64.checked_pow(scale).ok_or_else(|| LexError {
+                    offset: start,
+                    msg: format!("fixed-point literal has too many fractional digits ({scale}; max 19)"),
+                })?;
                 let mantissa = value
-                    .checked_mul(10u64.pow(scale))
+                    .checked_mul(pow)
                     .and_then(|v| v.checked_add(frac_val))
                     .ok_or_else(|| LexError { offset: start, msg: "fixed-point literal overflow".into() })?;
                 tokens.push(Spanned::new(Token::FixedLit(mantissa, scale), start, i));
@@ -329,18 +343,32 @@ pub fn lex(src: &str) -> Result<Vec<Spanned<Token>>, LexError> {
                     suf.push(bytes[i] as char);
                     i += 1;
                 }
+                // Audit A9: all suffix scaling is checked — an oversized
+                // literal is a diagnostic, not a multiply-overflow panic.
+                let scaled = |v: u64, f: u64, what: &str| {
+                    v.checked_mul(f).ok_or_else(|| LexError {
+                        offset: start,
+                        msg: format!("{what} literal overflows 64 bits"),
+                    })
+                };
+                let dur = |v: u64, u: DurationUnit| -> Result<Token, LexError> {
+                    // Validate here so every lexed DurationLit converts to ns
+                    // exactly (`to_ns` then cannot overflow downstream).
+                    scaled(v, u.factor(), "duration")?;
+                    Ok(Token::DurationLit(v, u))
+                };
                 let tok = match suf.as_str() {
-                    "ns" => Token::DurationLit(value, DurationUnit::Ns),
-                    "us" => Token::DurationLit(value, DurationUnit::Us),
-                    "ms" => Token::DurationLit(value, DurationUnit::Ms),
-                    "s" => Token::DurationLit(value, DurationUnit::S),
-                    "K" => Token::SizeLit(value * 1024),
-                    "M" => Token::SizeLit(value * 1024 * 1024),
-                    "G" => Token::SizeLit(value * 1024 * 1024 * 1024),
+                    "ns" => dur(value, DurationUnit::Ns)?,
+                    "us" => dur(value, DurationUnit::Us)?,
+                    "ms" => dur(value, DurationUnit::Ms)?,
+                    "s" => dur(value, DurationUnit::S)?,
+                    "K" => Token::SizeLit(scaled(value, 1024, "size")?),
+                    "M" => Token::SizeLit(scaled(value, 1024 * 1024, "size")?),
+                    "G" => Token::SizeLit(scaled(value, 1024 * 1024 * 1024, "size")?),
                     "Hz" => Token::FreqLit(value),
-                    "kHz" => Token::FreqLit(value * 1_000),
-                    "MHz" => Token::FreqLit(value * 1_000_000),
-                    "GHz" => Token::FreqLit(value * 1_000_000_000),
+                    "kHz" => Token::FreqLit(scaled(value, 1_000, "frequency")?),
+                    "MHz" => Token::FreqLit(scaled(value, 1_000_000, "frequency")?),
+                    "GHz" => Token::FreqLit(scaled(value, 1_000_000_000, "frequency")?),
                     _ => {
                         return Err(LexError {
                             offset: suf_start,

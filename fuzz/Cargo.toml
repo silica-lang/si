@@ -1,0 +1,24 @@
+# Audit 2026-07-04 A9: fuzz the compiler front end (lex → parse → resolve).
+# Run with:  cargo +nightly fuzz run frontend   (requires cargo-fuzz)
+[package]
+name = "silicac-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+# (standalone — not a member of the repo workspace)
+
+[dependencies]
+libfuzzer-sys = "0.4"
+silicac = { path = "../crates/silicac" }
+
+[[bin]]
+name = "frontend"
+path = "fuzz_targets/frontend.rs"
+test = false
+doc = false
+bench = false
