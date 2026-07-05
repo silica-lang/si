@@ -360,6 +360,20 @@ pub(super) enum ValType {
     Flexible,
 }
 
+/// Inverse of `sirtype_width_sign` for the integer widths (audit D3).
+pub(super) fn sirtype_from_width_sign(width: u8, signed: bool) -> SirType {
+    match (width, signed) {
+        (0..=8, false) => SirType::U8,
+        (9..=16, false) => SirType::U16,
+        (17..=32, false) => SirType::U32,
+        (_, false) => SirType::U64,
+        (0..=8, true) => SirType::S8,
+        (9..=16, true) => SirType::S16,
+        (17..=32, true) => SirType::S32,
+        (_, true) => SirType::S64,
+    }
+}
+
 pub(super) fn sirtype_valtype(t: &SirType) -> ValType {
     match t {
         SirType::Fixed { int_bits, frac_bits, signed } => {
@@ -390,6 +404,25 @@ pub(super) fn sirtype_frac(t: &SirType) -> Option<u8> {
 
 pub(super) fn is_comparison(op: BinOp) -> bool {
     matches!(op, BinOp::EqEq | BinOp::NotEq | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+}
+
+/// The `SirType` join of two operand types (audit D3): the wider integer wins
+/// (sign from the wider side; ties keep the left); a fixed side dominates an
+/// integer side (the integer is the literal/index case); mismatched fixed
+/// scales keep the left (the scale error is reported by `check_mixed_sign`).
+pub(super) fn join_sirtypes(l: SirType, r: SirType) -> SirType {
+    use crate::sir::SirType as T;
+    match (&l, &r) {
+        (T::Fixed { .. }, _) => l,
+        (_, T::Fixed { .. }) => r,
+        _ => match (sirtype_width_sign(&l), sirtype_width_sign(&r)) {
+            (Some((wl, _)), Some((wr, _))) if wr > wl => r,
+            (Some(_), Some(_)) => l,
+            (Some(_), None) => l,
+            (None, Some(_)) => r,
+            (None, None) => l,
+        },
+    }
 }
 
 /// The width/sign of an arithmetic result (sign already mixed-checked): the
