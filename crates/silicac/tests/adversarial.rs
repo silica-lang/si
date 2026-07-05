@@ -116,3 +116,70 @@ fn assorted_garbage_never_panics() {
         let _ = front_end(src); // must not panic
     }
 }
+
+// ─── Audit A10: hardware-facing literals are range-checked, never truncated ──
+
+fn parse_err(src: &str) -> String {
+    let tokens = lexer::lex(src).expect("lex");
+    parser::parse(tokens).expect_err("must be rejected").msg
+}
+
+#[test]
+fn register_bit_index_beyond_63_is_rejected_not_truncated() {
+    // Was: `bit[264]` compiled as bit 8 (264 as u8) — a typo'd field spec
+    // silently poked the wrong hardware bit.
+    let src = r#"
+device d { regs { CTRL : reg32 at 0x00 access rw { en : bit[264] } } }
+"#;
+    let msg = parse_err(src);
+    assert!(msg.contains("register bit index 264 is out of range"), "{msg}");
+}
+
+#[test]
+fn register_field_bounds_beyond_63_are_rejected() {
+    let src = r#"
+device d { regs { CTRL : reg32 at 0x00 access rw { f : field[300:1] } } }
+"#;
+    let msg = parse_err(src);
+    assert!(msg.contains("field high bit 300 is out of range"), "{msg}");
+}
+
+#[test]
+fn pin_index_beyond_the_port_width_is_rejected_not_truncated() {
+    // Was: `gpio0.pin(261)` silently wrote bit 5 (261 as u8 = 5).
+    let src = r#"
+board b {
+  soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }
+  gpio0 : nrf_gpio at 0x5000_0000
+  led : nrf_gpio.pin = gpio0.pin(261) as output
+}
+program p { use board b as dev  cell n : u32 = 0  every 100ms { n = n + 1 } }
+"#;
+    let std_items = silicac::load_std_items(&silicac::default_std_dir()).expect("std");
+    let tokens = lexer::lex(src).expect("lex");
+    let mut ast = parser::parse(tokens).expect("parse");
+    ast.items.splice(0..0, std_items);
+    let errs = resolver::resolve(&ast).expect_err("must be rejected");
+    assert!(
+        errs.iter().any(|d| d.msg.contains("pin index 261 is out of range")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn irq_line_beyond_nvic_range_is_rejected() {
+    let src = r#"
+board b { soc s { memory { flash : region at 0x0 size 1024K } irqs { x : irq_line = 4096 } } }
+"#;
+    let msg = parse_err(src);
+    assert!(msg.contains("IRQ line 4096 is out of range"), "{msg}");
+}
+
+#[test]
+fn fixed_type_wider_than_a_register_is_rejected() {
+    // Was: fixed<200,200> silently truncated through u8 storage sizing.
+    let msg = parse_err("program p { cell x : fixed<200,200> = 1.5 }");
+    assert!(msg.contains("fixed<I,F> integer bits 200 is out of range"), "{msg}");
+    let msg2 = parse_err("program p { cell x : fixed<40,40> = 1.5 }");
+    assert!(msg2.contains("does not fit an integer register"), "{msg2}");
+}

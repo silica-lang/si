@@ -165,7 +165,11 @@ throughout the document; every snippet is meant to parse under it.
 > recursion is bounded (256 levels — a 50k-deep `((((…` is a clean error, not a stack overflow);
 > "unexpected EOF" errors anchor at the end of the file rather than 1:1.  Regressions live in
 > `tests/adversarial.rs`; a `cargo fuzz` target (`fuzz/fuzz_targets/frontend.rs`) drives the
-> whole lex→parse→resolve pipeline for continuous fuzzing.
+> whole lex→parse→resolve pipeline for continuous fuzzing.  **Hardware-facing literals are
+> range-checked (audit A10):** register bit/field indices (≤ 63), pin indices (bounded by the
+> port's data-register width — `pin(261)` used to silently poke bit 5 via `as u8`), IRQ lines
+> (≤ 495), `alt_fn` (≤ 15), and `fixed<I,F>` shapes (I+F in 1..=64) are spanned diagnostics
+> when out of range, never silent truncations.
 
 ### 3.2 A leaf device: `uart`
 
