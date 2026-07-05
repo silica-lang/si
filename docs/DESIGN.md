@@ -1706,8 +1706,12 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > declared return types into every width/sign check (the `Flexible` escape valve no longer
 > exempts them), and unannotated `let` bindings size from the checked value type while pure
 > literals keep width-from-value inference (so `let t = byte + 200` still traps at 8 bits).
-> Residual: the resolver's save/restore arithmetic-context state is folded into the D4 refactor
-> batch.
+> **Perf/scoping batch (audit D4):** `atomic {}` blocks now have a child scope (a `let` inside
+> no longer leaks out), and the cell/register-file sharing analyses are one-walk-per-reaction
+> (the previous per-name rescans were O(reactions × cells × body) — ~2.3× end-to-end on a
+> 2000-cell/200-reaction module, and the quadratic term is gone).  Residual: the resolver's
+> save/restore arithmetic-context state remains (hygiene, not soundness — post-D3 the types it
+> propagates are computed by the unified inference).
 
 ### 7.2 Graph-aware debug info
 
