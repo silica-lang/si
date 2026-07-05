@@ -2039,9 +2039,15 @@ impl Resolver {
                 // Lower the block into one critical section.  The ceiling is
                 // filled in by `analyze_cells` (which knows cross-reaction cell
                 // sharing); here we only emit the grouping + reject a yield.
+                // Audit D4: the block gets a CHILD scope — a `let` inside
+                // `atomic {}` no longer leaks into the enclosing body.
+                let mut inner_scope = Scope::new();
+                for (name, binding) in &scope.bindings {
+                    inner_scope.insert(name, binding.clone());
+                }
                 let mut body = Vec::new();
                 for s in &block.stmts {
-                    self.lower_stmt(s, scope, vars, &mut body);
+                    self.lower_stmt(s, &mut inner_scope, vars, &mut body);
                 }
                 if body_yields(&body) || body.iter().any(|s| matches!(s, SirStmt::Await { .. })) {
                     self.err(
@@ -3728,16 +3734,27 @@ impl Resolver {
         // are analyzed as implicit shared resources below regardless.)
 
         // touched_by[cell] = reactions that read or write it; ceiling = max prio.
+        // Audit D4 (M7): ONE walk per reaction body collecting every touched
+        // name, intersected with the cell set — the previous per-cell rescans
+        // were O(reactions × cells × body).
+        let cell_set: std::collections::HashSet<&str> =
+            cell_names.iter().map(|s| s.as_str()).collect();
         let mut touched: HashMap<String, Vec<usize>> = HashMap::new();
         let mut ceiling: HashMap<String, u8> = HashMap::new();
         for r in reactions.iter() {
-            for cell in &cell_names {
-                if stmts_touch_cell(&r.body, cell) {
-                    touched.entry(cell.clone()).or_default().push(r.id);
-                    let c = ceiling.entry(cell.clone()).or_insert(0);
+            let mut names = std::collections::HashSet::new();
+            collect_touched_names(&r.body, &mut names);
+            for name in names {
+                if cell_set.contains(name.as_str()) {
+                    touched.entry(name.clone()).or_default().push(r.id);
+                    let c = ceiling.entry(name).or_insert(0);
                     *c = (*c).max(r.priority);
                 }
             }
+        }
+        // Deterministic ordering (the HashSet iteration above is not).
+        for rs in touched.values_mut() {
+            rs.sort_unstable();
         }
 
         // Shared = touched by ≥2 reactions → needs a critical section.
@@ -3759,9 +3776,15 @@ impl Resolver {
         let mut dev_ceiling: HashMap<usize, u8> = HashMap::new();
         let mut dev_any_rmw: HashMap<usize, bool> = HashMap::new();
         let dev_ids: Vec<usize> = self.devices.iter().map(|d| d.id).collect();
+        // Audit D4 (M7): one walk per reaction (was per-device rescans).
+        let _ = &dev_ids;
         for r in reactions.iter() {
-            for &d in &dev_ids {
-                let (stores, rmw) = stmts_reg_store(&r.body, d);
+            let mut per_dev: HashMap<usize, (bool, bool)> = HashMap::new();
+            collect_reg_stores(&r.body, &mut per_dev);
+            let mut devs: Vec<usize> = per_dev.keys().copied().collect();
+            devs.sort_unstable(); // deterministic ordering
+            for d in devs {
+                let (stores, rmw) = per_dev[&d];
                 if stores {
                     dev_storers.entry(d).or_default().push(r.id);
                     let c = dev_ceiling.entry(d).or_insert(0);

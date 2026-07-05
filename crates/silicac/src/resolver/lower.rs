@@ -105,6 +105,29 @@ pub(super) fn stmts_reg_store(stmts: &[SirStmt], d: usize) -> (bool, bool) {
     (stores, rmw)
 }
 
+/// Audit D4 (M7): ONE body walk collecting `(stores, any_rmw)` per device —
+/// replaces the per-device rescans.  Mirrors `stmt_reg_store`.
+pub(super) fn collect_reg_stores(stmts: &[SirStmt], out: &mut std::collections::HashMap<usize, (bool, bool)>) {
+    for stmt in stmts {
+        match stmt {
+            SirStmt::For { body, .. } | SirStmt::Critical { body, .. } => collect_reg_stores(body, out),
+            SirStmt::If { then, .. } => collect_reg_stores(then, out),
+            SirStmt::Assign { target: SirPlace::Reg { device, access, .. }, .. } => {
+                let e = out.entry(*device).or_insert((false, false));
+                e.0 = true;
+                // A field store lowers to load-modify-store unless write-only.
+                e.1 |= !matches!(access, SirRegAccess::Wo);
+            }
+            SirStmt::RegWrite { device, .. } => {
+                let e = out.entry(*device).or_insert((false, false));
+                e.0 = true;
+                e.1 = true; // multi-field writes are read-modify-write
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(super) fn stmt_reg_store(stmt: &SirStmt, d: usize) -> (bool, bool) {
     match stmt {
         SirStmt::For { body, .. } => stmts_reg_store(body, d),
@@ -122,6 +145,113 @@ pub(super) fn stmt_reg_store(stmt: &SirStmt, d: usize) -> (bool, bool) {
 
 pub(super) fn stmts_touch_cell(stmts: &[SirStmt], cell: &str) -> bool {
     stmts.iter().any(|s| stmt_touches_cell(s, cell))
+}
+
+/// Audit D4 (M7): ONE body walk collecting every touched var name — replaces
+/// the O(cells × body) per-name rescans in `analyze_cells`.  Mirrors
+/// `stmt_touches_cell`'s definition of "touches".
+pub(super) fn collect_touched_names(stmts: &[SirStmt], out: &mut std::collections::HashSet<String>) {
+    for stmt in stmts {
+        collect_stmt_names(stmt, out);
+    }
+}
+
+fn collect_stmt_names(stmt: &SirStmt, out: &mut std::collections::HashSet<String>) {
+    match stmt {
+        SirStmt::For { body, .. } => collect_touched_names(body, out),
+        SirStmt::Assign { target, value } => {
+            if let SirPlace::Var(n) = target {
+                out.insert(n.clone());
+            }
+            collect_expr_names(value, out);
+        }
+        SirStmt::RegWrite { writes, .. } => {
+            for (_, _, _, v) in writes {
+                collect_expr_names(v, out);
+            }
+        }
+        SirStmt::RingPush { ring, value } => {
+            out.insert(ring.clone());
+            collect_expr_names(value, out);
+        }
+        SirStmt::RingPop { ring, dst } => {
+            out.insert(ring.clone());
+            out.insert(dst.clone());
+        }
+        SirStmt::BufferSet { buffer, index, value } => {
+            out.insert(buffer.clone());
+            collect_expr_names(index, out);
+            collect_expr_names(value, out);
+        }
+        SirStmt::ArraySet { arr, index, value } => {
+            out.insert(arr.clone());
+            collect_expr_names(index, out);
+            collect_expr_names(value, out);
+        }
+        SirStmt::PoolAlloc { pool, dst } => {
+            out.insert(pool.clone());
+            out.insert(dst.clone());
+        }
+        SirStmt::PoolFree { pool, handle } => {
+            out.insert(pool.clone());
+            collect_expr_names(handle, out);
+        }
+        SirStmt::PoolSet { pool, handle, value } => {
+            out.insert(pool.clone());
+            collect_expr_names(handle, out);
+            collect_expr_names(value, out);
+        }
+        SirStmt::Critical { body, .. } => collect_touched_names(body, out),
+        SirStmt::If { cond, then } => {
+            collect_expr_names(cond, out);
+            collect_touched_names(then, out);
+        }
+        SirStmt::BusXfer { args, dst, .. } => {
+            for a in args {
+                collect_expr_names(a, out);
+            }
+            out.insert(dst.clone());
+        }
+        SirStmt::Await { cond, .. } | SirStmt::Poll { cond, .. } => collect_expr_names(cond, out),
+        SirStmt::Exit(e) => collect_expr_names(e, out),
+        SirStmt::DeviceOp { args, .. } => {
+            for a in args {
+                collect_expr_names(a, out);
+            }
+        }
+        SirStmt::DriveSafe | SirStmt::Intrinsic(_) => {}
+    }
+}
+
+fn collect_expr_names(e: &SirExpr, out: &mut std::collections::HashSet<String>) {
+    match e {
+        SirExpr::Load(n) => {
+            out.insert(n.clone());
+        }
+        SirExpr::RingLen(n) | SirExpr::BufferLen(n) => {
+            out.insert(n.clone());
+        }
+        SirExpr::BufferGet { buffer, index } => {
+            out.insert(buffer.clone());
+            collect_expr_names(index, out);
+        }
+        SirExpr::ArrayGet { arr, index, .. } => {
+            out.insert(arr.clone());
+            collect_expr_names(index, out);
+        }
+        SirExpr::PoolGet { pool, handle, .. } => {
+            out.insert(pool.clone());
+            collect_expr_names(handle, out);
+        }
+        SirExpr::BinOp(_, l, r) | SirExpr::Arith { lhs: l, rhs: r, .. } | SirExpr::Cmp { lhs: l, rhs: r, .. } => {
+            collect_expr_names(l, out);
+            collect_expr_names(r, out);
+        }
+        SirExpr::Not(i) | SirExpr::Cast { inner: i, .. } | SirExpr::FixedCast { inner: i, .. } => {
+            collect_expr_names(i, out)
+        }
+        _ => {}
+    }
 }
 
 pub(super) fn stmt_touches_cell(stmt: &SirStmt, cell: &str) -> bool {
