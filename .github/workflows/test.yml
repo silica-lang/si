@@ -1,0 +1,48 @@
+# Audit 2026-07-04 C1: the hermetic test suite runs on every push/PR.  The
+# whole `cargo test` suite is toolchain-free by design (codegen tests assert
+# emitted-text shapes; the sim is a host interpreter) — the Renode end-to-end
+# gates live in renode-smoke.yml.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cargo-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: cargo test (hermetic suite)
+        run: cargo test --workspace
+
+      - name: examples smoke (host simulator)
+        run: |
+          set -e
+          for ex in examples/blink_button.si examples/if_else.si examples/for_loop.si \
+                    examples/pure_fn.si examples/arrays.si examples/const_items.si \
+                    examples/sensor_i2c.si examples/bus_block_nrf52840.si examples/escalate.si; do
+            echo "== $ex"
+            cargo run -q -- --sim "$ex" > /dev/null
+          done

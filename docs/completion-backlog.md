@@ -767,8 +767,11 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       re-PASS. — **Cluster P8-B complete (6/6): the expressiveness floor is closed.**
 
 ### Cluster P8-C — honesty reconciliation
-- [ ] C1 CI: GitHub Actions running `cargo test` + hermetic codegen tests on push;
-      Renode smoke gate per backend (nightly/on-demand if heavy).
+- [x] C1 CI — PR #131. test.yml: cargo test --workspace + 9-example host-sim smoke
+      on every push/PR (cached, deduped). renode-smoke.yml: nightly + on-demand —
+      arm-gcc/llvm/mono + portable Renode, core gates on BOTH backends (self-SKIPs
+      defeated by installing everything). CI commands verified locally (52 green
+      files, 9/9 smoke); nightly validates on first scheduled run.
 - [ ] C2 Spec-snippet gating: extract fenced `si` blocks from DESIGN.md + book and
       compile them in a test; reconcile fault-arm syntax (`fault f if … ->` vs
       implemented `fault nak => {}`); mark deliberate sketches `(design sketch)`.
