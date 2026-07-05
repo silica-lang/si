@@ -397,6 +397,19 @@ impl Parser {
             }
         };
 
+        // Optional `priority <n>` (§5.1, audit E2): explicit urgency override,
+        // 0..=5 (checked in the resolver against the A14 cap).
+        let priority = if matches!(self.peek(), Some(Token::Ident(s)) if s == "priority") {
+            self.advance();
+            let sp = self.current_span();
+            let v = self.expect_int_lit()?;
+            if v > 5 {
+                return Err(ParseError::new(sp, format!("priority {v} exceeds the supported range 0..=5 (§5.5, audit A14)")));
+            }
+            Some(v as u8)
+        } else {
+            None
+        };
         // Optional `within <d>` deadline budget (§4.5/§5.6), between the trigger
         // and any `on fault` clause.
         let within = if self.peek() == Some(&Token::KwWithin) {
@@ -428,7 +441,7 @@ impl Parser {
 
         let body = self.parse_block()?;
         let end = self.prev_span().end;
-        Ok(Reaction { trigger, within, overflow, fault_disp, body, span: Span::new(start, end) })
+        Ok(Reaction { trigger, priority, within, overflow, fault_disp, body, span: Span::new(start, end) })
     }
 
     /// `coalesce` | `drop_newest` | `fault` (§5.1/D02).
