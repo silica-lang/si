@@ -3,8 +3,10 @@
 Silica is an experimental, **embedded-native** and **agentic-native** programming
 language. File extension: `.si`. Status: early but substantial — the reactive core,
 composed devices on buses, and the full numeric/fault/typestate surface run in a
-deterministic simulator and on real hardware (nRF52840), through two independent backends
-(C and LLVM) held to `sim ≡ metal` parity.
+deterministic simulator and on the nRF52840, through two independent backends
+(C and LLVM) held to `sim ≡ metal` parity against Renode's real peripheral models in CI
+([flashing a physical DK](getting-started/hardware.md) is documented but not yet
+hardware-verified).
 
 It has two design goals:
 
@@ -30,8 +32,9 @@ an RTOS like Zephyr — is a design constraint, not a v1 deliverable. See the
 
 The compiler runs a real reactive program — blink + button, composed sensors on a bus, and
 the full numeric/fault/typestate surface — **both** in a deterministic host simulator **and
-on real hardware** (nRF52840), from the *same source*, with the metal image emitted by
-either the C or the LLVM backend.
+on the nRF52840** — verified against Renode's real peripheral models, see
+[Running on Hardware](getting-started/hardware.md) — from the *same source*, with the
+metal image emitted by either the C or the LLVM backend.
 
 - **Language:** `program` / `board` / `soc` / `device`, typed pin bindings, `cell`, the
   `on <event>` / `every <duration>` reactive model, plus `match` (incl. over an op's
