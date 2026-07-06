@@ -76,6 +76,19 @@ with `--error-format=json`; parser recovery; per-reaction
 [sim assertions](tooling/simulator.md); the on-metal trace ring; an SVD
 importer; tickless idle.
 
+## The DX campaign (done, 2026-07-06)
+
+A developer-experience audit (2026-07-05) found the docs/examples core strong but the
+edges thin; ten single-item PRs (#154–#163) closed the gaps: a `cargo install` on-ramp,
+[The Metal Toolchain](getting-started/toolchain.md) setup guide, a
+[Running on Hardware](getting-started/hardware.md) flashing guide (honestly banner'd:
+Renode-verified up to flashing), the std-shipped `nrf52840_dk` board (opt-in
+`use std.nrf52840_dk` — the canonical example is no longer a fictional STM32),
+[porting + importer docs](tooling/porting.md) (which surfaced and fixed two silent
+`svd_import` bugs against the real Nordic SVD), `si` syntax highlighting on this site,
+and a hardware-claims honesty pass. Editor tooling beyond highlighting (tree-sitter,
+LSP, formatter) stays deferred.
+
 ## Phase 4+ — deferred, demand-ordered
 
 Pulled from the deferred register as real projects need them (protocol state machine →
