@@ -1000,14 +1000,15 @@ PASS under the standard env (see Toolchain block below).
       reference (PR cites all vendor sources). SUMMARY/llms.txt/first-program links.
       FOUND: installed silicac had gone stale vs the DX-3 loader (needed cargo install
       --force) — consider an install-freshness note for DX-9.
-- [ ] DX-6 Porting guide + importer docs: new `tooling/porting.md` after targets.md —
-      dts_import reference with a real run against dts_examples/nrf52840dk.dts (actual
-      output vs the hand-finished .si); svd_import reference with a real run against a
-      downloaded nrf52840.svd (scratchpad only); DTS→board, SVD→devices, hand-finish,
-      sim-run walkthrough; honest scope note (new SoC parses/simulates; new metal target
-      = compiler work). Pointers in README repo-layout table + targets.md. Gate: docs
-      gate; both CLIs executed for real; page output matches actual output. (deps: DX-1;
-      soft DX-3)
+- [x] DX-6 Porting guide + importer docs — PR #160. tooling/porting.md with REAL
+      runs (nrf52840dk.dts verbatim output + stub notes; Nordic nrf52840.svd WDT vs
+      curated std/nrf_wdt.si), cc -E flatten (executed on a test DTS), hand-finish +
+      sim-run walkthrough, honest scope note (new metal target = codegen work).
+      Pointers from README importer bullet + targets.md; SUMMARY/llms.txt. FOUND+FIXED
+      two silent-wrong-output svd_import bugs hit by the real Nordic SVD: lsb/msb
+      field form parsed as bit[0] (new parse branch; WDT now datasheet-correct) and
+      <dim> arrays emitted %s placeholders as invalid syntax (now diagnosed commented
+      stubs). +2 tests in tests/svd_import.rs; cargo test 71 binaries 0 fail.
 - [ ] DX-7 `si` syntax highlighting: new `docs/book/theme/highlight.js` = stock bundled
       hljs 10.1.1 build (DX-0 stash) + appended `hljs.registerLanguage('si', ...)` (v10
       API): comments, strings, keywords, true/false, types (bool, u\d+/i\d+, instant,
@@ -1038,3 +1039,4 @@ DX-2 — PR #156 — 2026-07-05
 DX-3 — PR #157 — 2026-07-05
 DX-4 — PR #158 — 2026-07-05
 DX-5 — PR #159 — 2026-07-05
+DX-6 — PR #160 — 2026-07-05
