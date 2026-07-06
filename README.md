@@ -143,11 +143,13 @@ The standard-library devices are loaded from `crates/silicac/std` by default; ov
 ### Example
 
 ```si
-program blink {
-  use board nucleo_f401re as nucleo
+use std.nrf52840_dk   // the std-shipped nRF52840-DK board — no board boilerplate
 
-  let led    = nucleo.led_user
-  let button = nucleo.btn_user
+program blink {
+  use board nrf52840_dk as dev
+
+  let led    = dev.led_user
+  let button = dev.btn_user
 
   cell lit : bool = false
 
@@ -156,8 +158,10 @@ program blink {
 }
 ```
 
-See [`examples/blink_button.si`](examples/blink_button.si) for the full program, board, and
-simulation script.
+This is [`examples/blink_button_nrf52840.si`](examples/blink_button_nrf52840.si) — it runs
+in the simulator and builds into a flashable nRF52840 image from the same source. For the
+same program with its board defined *inline* (a fictional STM32-style board, sim-only),
+see [`examples/blink_button.si`](examples/blink_button.si).
 
 ## Status & scope
 

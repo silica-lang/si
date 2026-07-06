@@ -33,16 +33,19 @@ There is no `main` and no implicit control flow; you describe *what reacts to wh
 ## Blink + button
 
 The canonical reactive-core program toggles an LED on a timer **and** on a button press,
-sharing a single piece of state. See
-[`examples/blink_button.si`](https://github.com/silica-lang/si/blob/main/examples/blink_button.si)
-for the full program, board, and simulation script. The heart of it is:
+sharing a single piece of state. This is
+[`examples/blink_button_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/blink_button_nrf52840.si) —
+a **real** program for the nRF52840-DK, using the board definition shipped in the
+standard library:
 
 ```si
-program blink {
-  use board nucleo_f401re as nucleo
+use std.nrf52840_dk   // the std-shipped nRF52840-DK board
 
-  let led    = nucleo.led_user
-  let button = nucleo.btn_user
+program blink {
+  use board nrf52840_dk as dev
+
+  let led    = dev.led_user
+  let button = dev.btn_user
 
   cell lit : bool = false
 
@@ -51,26 +54,35 @@ program blink {
 }
 ```
 
-Run it deterministically in the simulator:
+Run it deterministically in the simulator — no hardware, no cross toolchain:
 
 ```sh
-silicac --sim examples/blink_button.si
+silicac --sim examples/blink_button_nrf52840.si
+```
+
+The *same source* builds into a flashable image once you have
+[the metal toolchain](toolchain.md):
+
+```sh
+silicac --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
 ```
 
 ### What each piece means
 
+- **`use std.nrf52840_dk`** — loads the nRF52840-DK [board](../language/structure.md)
+  (its SoC, memory, clocks, pins) from the standard library, plus the device types it
+  uses. Std boards are opt-in: without this line the board name is unknown.
 - **`program blink { … }`** — the top-level program named `blink`.
-- **`use board nucleo_f401re as nucleo`** — binds a [board](../language/structure.md)
-  definition (its SoC, memory, clocks, pins) under the local alias `nucleo`. The board is
-  defined elsewhere in the same file.
-- **`let led = nucleo.led_user`** — an immutable binding to one of the board's typed pins.
+- **`use board nrf52840_dk as dev`** — binds that board under the local alias `dev`.
+- **`let led = dev.led_user`** — an immutable binding to one of the board's typed pins
+  (LED1, P0.13 on the DK).
 - **`cell lit : bool = false`** — a `cell` is mutable reactive state. Unlike a hidden
   global, a cell is named, typed, and the compiler tracks exactly which reactions touch it.
   See [the reactive model](../language/reactive.md).
 - **`every 500ms { … }`** — a periodic reaction; `500ms` is a typed [duration](../types/time.md).
   Here it runs every half second.
 - **`on button.falling { … }`** — an event reaction that fires on the falling edge of the
-  button pin.
+  button pin (Button1, P0.11).
 
 ### The auto-computed critical section
 
@@ -79,6 +91,15 @@ compiler computes a **critical section automatically** — a priority-ceiling re
 `disable_irq` anywhere in the source. On metal it lowers to real BASEPRI masking; a cell
 touched by only one reaction is *proven* section-free and needs no protection at all. The
 details live in [atomicity](../execution/atomicity.md).
+
+### Defining a board yourself
+
+Boards don't have to come from std — a program file can declare its own.
+[`examples/blink_button.si`](https://github.com/silica-lang/si/blob/main/examples/blink_button.si)
+is the same reactive program with its board written inline (a *fictional* STM32-style
+board named `nucleo_f401re`, used for illustration only — the shipped metal target is the
+nRF52840). [Programs, Boards, SoCs & Devices](../language/structure.md) covers the board
+syntax in full.
 
 From here, dig into [the reactive model](../language/reactive.md) or browse the
 [Examples Tour](../examples.md).
