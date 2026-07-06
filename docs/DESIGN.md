@@ -1691,6 +1691,18 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > peripheral model** — their `await`s time out in sim and validation is Renode-only (the abstract
 > `i2c_controller` remains the sim-modelled bus).
 >
+> **Tickless idle (audit E6, implemented) + the sleep roadmap.**  When the 1 ms TIMER2 tick's
+> only consumers are `await`s and `within` deadlines, the tick ISR **self-disarms** once none
+> is armed (INTENCLR) and any arming site re-enables it (capture → CC[0]+1 ms → INTENSET) — no
+> permanent 1 ms wakeup; `harness/tickless.sh` proves the disarmed window AND awaits resolving
+> across re-arms on both backends.  Gating never applies when `now()` (wrap bookkeeping) or a
+> watchdog (wfi wake cadence) needs continuous ticks — pinned by tests.  Roadmap: nRF52840
+> System ON idle is what `wfi` already gives; deeper states need (1) constant-latency vs
+> low-power sub-mode selection, (2) TIMER→RTC migration for µA-class sleep (TIMERs stop in
+> deep sleep; RTC runs off LFCLK at 8 µs resolution — a time-base trade the language must
+> surface), (3) System OFF + RAM retention integration with the `.noinit` latch for
+> wake-from-reset flows.  Each is post-P8 scope.
+>
 > **Sim assertions (audit E3, implemented):** `expect <cond> at <t>` inside a `sim` block
 > asserts CELL state at a virtual instant (evaluated after same-instant reactions); a failed
 > expectation renders a caret diagnostic at the source `expect` and fails the run (nonzero

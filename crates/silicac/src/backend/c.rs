@@ -34,6 +34,9 @@ pub struct CBackend {
     /// Max reaction priority in the module, for the priority-ceiling → BASEPRI
     /// mapping (§5.5).
     max_priority: u8,
+    /// §7.4 (audit E6): the 1ms tick self-disarms when only awaits/deadlines
+    /// consume it and none is armed.
+    tickless: bool,
     /// While emitting a yielding reaction's body on metal, the temps that live
     /// in its static frame struct (§5.2) and the struct's name, so var refs are
     /// rewritten `name` → `__rf_N.name` (they must survive the dispatcher
@@ -86,6 +89,7 @@ impl CBackend {
             device_regs: HashMap::new(),
             global_vars: HashSet::new(),
             max_priority: 0,
+            tickless: false,
             frame_vars: HashSet::new(),
             frame_name: None,
             current_disposition: None,
@@ -189,6 +193,27 @@ impl CBackend {
                 self.emit_globals(module);
                 self.emit_now_helper(module);
                 self.emit_deadline_state();
+                // §7.4 (audit E6): tickless gating — legal only when the tick's
+                // consumers are awaits/deadlines alone (now() needs the wrap
+                // bookkeeping; a watchdog needs the wfi wake cadence).  Computed
+                // HERE, before reactions emit, so suspend/arm sites see it.
+                self.tickless = !module_uses_now(module)
+                    && module.watchdog_device.is_none()
+                    && (module.reactions.iter().any(|r| body_has_await(&r.body))
+                        || module.reactions.iter().any(|r| r.deadline_ns.is_some()));
+                if self.tickless {
+                    let cap0 = TICK_TIMER_BASE + 0x040;
+                    let cc0 = TICK_TIMER_BASE + 0x540;
+                    let intenset = TICK_TIMER_BASE + 0x304;
+                    self.line("/* tickless idle (audit E6): the 1ms tick ISR self-disarms when no await");
+                    self.line("   is pending and no deadline is armed; arming re-enables it via this. */");
+                    self.line("static void __tick_wake(void) {");
+                    self.line(&format!("    *(volatile uint32_t *)0x{cap0:08x}UL = 1UL; /* CC[0] = live counter */"));
+                    self.line(&format!("    *(volatile uint32_t *)0x{cc0:08x}UL = *(volatile uint32_t *)0x{cc0:08x}UL + {TICK_PERIOD_US}UL; /* next tick 1ms ahead */"));
+                    self.line(&format!("    *(volatile uint32_t *)0x{intenset:08x}UL = 0x10000UL; /* INTENSET COMPARE[0] */"));
+                    self.line("}");
+                    self.emit_newline();
+                }
                 // P6-9: bus-contention waiter flags as standalone globals, declared
                 // before the reaction fns so each reaction's claim-check can see the
                 // others' flags (a frame-struct field would be a forward reference).
@@ -717,6 +742,9 @@ impl CBackend {
                 // suspend; the TIMER2 tick re-enters the dispatcher to re-check the cond.
                 let ticks = within_ns.div_ceil(1_000_000).max(1);
                 self.line(&format!("{f}.__await = 1U; {f}.__await_deadline = {t}U; {f}.__state = {s}U;", f = frame, t = ticks, s = i + 1));
+                if self.tickless {
+                    self.line("__tick_wake(); /* tickless (audit E6): re-arm the 1ms tick for this await */");
+                }
                 self.line("return; /* suspend on await (§5.2) */");
             } else {
                 self.line(&format!("{}.__state = 0U; /* complete; ready to fire again */", frame));
@@ -755,6 +783,9 @@ impl CBackend {
         // if it is still in flight when the countdown elapses, it overran.
         if let Some(ticks) = self.deadline_ticks.get(&n).copied() {
             self.line(&format!("__deadline_{} = {}U; /* arm `within` deadline (§4.5) */", n, ticks));
+            if self.tickless {
+                self.line("__tick_wake(); /* tickless (audit E6) */");
+            }
         }
         self.line(&format!("__react_{}_run();", n));
         self.indent -= 1;
@@ -2273,6 +2304,22 @@ impl CBackend {
                     "if (__rf_{id}.__await != 0U) {{ if (__rf_{id}.__await_deadline != 0U) {{ --__rf_{id}.__await_deadline; }} __react_{id}_run(); }}",
                 ));
             }
+            if self.tickless {
+                // §7.4 (audit E6): self-disarm when nothing needs the tick.
+                let mut idle_terms: Vec<String> = await_ids
+                    .iter()
+                    .map(|id| format!("__rf_{id}.__await == 0U"))
+                    .collect();
+                let mut dids: Vec<usize> = self.deadline_ticks.keys().copied().collect();
+                dids.sort_unstable();
+                idle_terms.extend(dids.iter().map(|id| format!("__deadline_{id} == 0U")));
+                let intenclr = TICK_TIMER_BASE + 0x308;
+                self.line(&format!(
+                    "if ({}) {{ *(volatile uint32_t *)0x{:08x}UL = 0x10000UL; /* tickless: INTENCLR COMPARE[0] (audit E6) */ }}",
+                    idle_terms.join(" && "),
+                    intenclr
+                ));
+            }
             self.indent -= 1;
             self.line("}");
             self.indent -= 1;
@@ -3033,8 +3080,16 @@ fn stmts_have_now(stmts: &[SirStmt]) -> bool {
 fn expr_has_now(e: &SirExpr) -> bool {
     match e {
         SirExpr::Now => true,
-        SirExpr::Not(i) => expr_has_now(i),
-        SirExpr::BinOp(_, l, r) => expr_has_now(l) || expr_has_now(r),
+        // Audit E6 (found by the tickless tests): `now() as u64` — a
+        // Cast-wrapped Now — escaped this walker entirely, so a cast-only
+        // program got NO tick and no wrap bookkeeping.
+        SirExpr::Not(i) | SirExpr::Cast { inner: i, .. } | SirExpr::FixedCast { inner: i, .. } => {
+            expr_has_now(i)
+        }
+        SirExpr::BinOp(_, l, r)
+        | SirExpr::Arith { lhs: l, rhs: r, .. }
+        | SirExpr::Cmp { lhs: l, rhs: r, .. } => expr_has_now(l) || expr_has_now(r),
+        SirExpr::BufferGet { index, .. } | SirExpr::ArrayGet { index, .. } => expr_has_now(index),
         _ => false,
     }
 }

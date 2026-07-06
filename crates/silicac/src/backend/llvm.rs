@@ -202,6 +202,8 @@ pub struct LlvmBackend {
     /// audit E4: reaction ids that suspend (their fresh-fire trace lives in the
     /// segment dispatcher, not the ISR dispatch).
     yielding_ids: std::collections::HashSet<usize>,
+    /// §7.4 (audit E6): tick self-disarm applies (awaits/deadlines only).
+    tickless: bool,
     /// ring name → (element bits, capacity) (P6-1).  A `ring<T,N>` cell lowers to
     /// backing-store globals (`@__ring_<n>_buf/head/tail/count`) + index math,
     /// mirroring the C backend's `ring_info`.
@@ -249,6 +251,7 @@ impl LlvmBackend {
             retry_loop: None,
             deadline_ticks: HashMap::new(),
             yielding_ids: std::collections::HashSet::new(),
+            tickless: false,
             ring_info: HashMap::new(),
             buffer_info: HashMap::new(),
             array_info: HashMap::new(),
@@ -293,6 +296,13 @@ impl LlvmBackend {
 
     /// Lower a `SirModule` to a textual LLVM-IR translation unit.
     pub fn emit(mut self, module: &SirModule) -> String {
+        // §7.4 (audit E6): computed FIRST — reactions (lowered before the
+        // scheduler block) emit __tick_wake calls at await/deadline arm sites.
+        self.tickless = self.target == Target::MetalNrf52840
+            && !crate::backend::c::module_uses_now(module)
+            && module.watchdog_device.is_none()
+            && (module.reactions.iter().any(|r| crate::backend::c::body_has_await(&r.body))
+                || module.reactions.iter().any(|r| r.deadline_ns.is_some()));
         // 0. Device MMIO bases (P3-4b) + the priority-ceiling reference (P4-2).
         for dev in &module.devices {
             if let Some(base) = dev.base_addr {
@@ -485,6 +495,9 @@ impl LlvmBackend {
                 .filter(|r| r.yields || crate::backend::c::body_has_await(&r.body))
                 .map(|r| r.id)
                 .collect();
+            if self.tickless {
+                self.functions.push_str("define void @__tick_wake() {\nentry:\n  %cap = inttoptr i64 CAP0 to ptr\n  store volatile i32 1, ptr %cap\n  %ccp = inttoptr i64 CC0 to ptr\n  %cur = load volatile i32, ptr %ccp\n  %nxt = add i32 %cur, 1000\n  store volatile i32 %nxt, ptr %ccp\n  %ien = inttoptr i64 INTENSET to ptr\n  store volatile i32 65536, ptr %ien\n  ret void\n}\n\n".replace("CAP0", "1073782848").replace("CC0", "1073784128").replace("INTENSET", "1073783556").as_str());
+            }
             self.globals.push_str("@__si_ticks_skipped = global i32 0\n");
             // §11 Phase 0 (audit E4): the structured trace ring (32 × 3 words)
             // + monotone index; @__trace stamps via TIMER2 CAPTURE[1].
@@ -1418,6 +1431,9 @@ impl LlvmBackend {
                 self.inst(&format!("store volatile i32 1, ptr @{}await", prefix));
                 self.inst(&format!("store volatile i32 {}, ptr @{}await_deadline", ticks, prefix));
                 self.inst(&format!("store volatile i32 {}, ptr @{}state", i + 1, prefix));
+                if self.tickless {
+                    self.inst("call void @__tick_wake() ; tickless (audit E6)");
+                }
                 self.inst("ret void");
             } else {
                 self.inst(&format!("store volatile i32 0, ptr @{}state", prefix));
@@ -1457,6 +1473,9 @@ impl LlvmBackend {
         // when the TIMER2 countdown elapses, it overran (§4.5/§5.6).
         if let Some(&ticks) = self.deadline_ticks.get(&n) {
             self.inst(&format!("store volatile i32 {}, ptr @__deadline_{} ; arm `within` deadline", ticks, n));
+            if self.tickless {
+                self.inst("call void @__tick_wake() ; tickless (audit E6)");
+            }
         }
         self.inst(&format!("call void @__react_{}_run()", n));
         self.inst("ret void");
@@ -1966,6 +1985,39 @@ impl LlvmBackend {
         }
         self.inst(&format!("br label %{}", done));
         self.label(&done);
+        if self.tickless {
+            // §7.4 (audit E6): self-disarm when no await pending & no deadline armed.
+            let mut idle_val = "1".to_string();
+            for id in await_ids {
+                let a = self.fresh();
+                self.inst(&format!("{} = load volatile i32, ptr @__rf_{}_await", a, id));
+                let z = self.fresh();
+                self.inst(&format!("{} = icmp eq i32 {}, 0", z, a));
+                let comb = self.fresh();
+                self.inst(&format!("{} = and i1 {}, {}", comb, idle_val, z));
+                idle_val = comb;
+            }
+            let mut dids: Vec<usize> = self.deadline_ticks.keys().copied().collect();
+            dids.sort_unstable();
+            for id in dids {
+                let d = self.fresh();
+                self.inst(&format!("{} = load volatile i32, ptr @__deadline_{}", d, id));
+                let z = self.fresh();
+                self.inst(&format!("{} = icmp eq i32 {}, 0", z, d));
+                let comb = self.fresh();
+                self.inst(&format!("{} = and i1 {}, {}", comb, idle_val, z));
+                idle_val = comb;
+            }
+            let disarm = self.fresh_label("tickoff");
+            let keep = self.fresh_label("tickon");
+            self.inst(&format!("br i1 {}, label %{}, label %{}", idle_val, disarm, keep));
+            self.label(&disarm);
+            let p = self.fresh();
+            self.inst(&format!("{} = inttoptr i64 1073783560 to ptr", p));
+            self.inst(&format!("store volatile i32 65536, ptr {} ; tickless: INTENCLR COMPARE[0] (audit E6)", p));
+            self.inst(&format!("br label %{}", keep));
+            self.label(&keep);
+        }
         self.inst("ret void");
         self.functions.push_str("define void @TIMER2_IRQHandler() {\nentry:\n");
         self.functions.push_str(&self.allocas);

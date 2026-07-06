@@ -1,0 +1,40 @@
+// Tickless idle (§7.4, audit 2026-07-04 E6): when the 1ms TIMER2 tick's only
+// consumers are `await`s/deadlines, the tick ISR self-disarms once nothing is
+// armed, and an await suspension re-arms it — no permanent 1ms wakeup.
+//
+//   RENODE=… ./harness/tickless.sh
+//
+// The worker awaits once per SECOND for a ~50ms window; between windows the
+// tick interrupt must be DISARMED (INTENSET bit 16 low) — the gate samples it.
+
+board demo {
+  soc s {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks { sysclk : clock_source = 64MHz }
+  }
+}
+
+program app {
+  use board demo as b
+
+  cell ready : u32 = 0
+  cell done  : u32 = 0
+
+  every 1000ms on fault skip {
+    await ready == 1 within 200ms else fault not_ready
+    done = done + 1
+    ready = 0
+  }
+
+  every 1050ms {
+    ready = 1
+  }
+}
+
+sim app_sim for app {
+  expect done == 2 at 2900ms
+  run until 3000ms
+}
