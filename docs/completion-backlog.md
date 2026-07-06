@@ -958,13 +958,15 @@ PASS under the standard env (see Toolchain block below).
       the install line. Gate: install run for real (5 bins → ~/.cargo/bin);
       `silicac --sim examples/blink_button.si` + hello from PATH; gen-llms-full clean;
       mdbook build 0.4.40 exit 0 no warnings.
-- [ ] DX-2 Toolchain setup guide: new `getting-started/toolchain.md` ("The Metal
-      Toolchain") after install.md in SUMMARY — needs-matrix (host cc / arm-gcc / llc /
-      Renode); macOS (ARM GCC 15.2 pkg payload-expand workaround + brew cask
-      alternative; keg-only llvm note; Renode portable + RENODE env); Linux from
-      renode-smoke.yml (labeled CI-tested); verify block = metal build both backends +
-      metal_vs_sim.sh. install.md parentheticals link here. Gate: docs gate + macOS
-      verify block executed for real. (deps: DX-1)
+- [x] DX-2 Toolchain setup guide — PR #156. getting-started/toolchain.md: task→needs
+      matrix; macOS (brew cask OR no-sudo pkgutil payload expand — the Payload/bin
+      path the harness auto-prepends; keg-only llvm; Renode portable + RENODE); Linux
+      recipe from renode-smoke.yml labeled CI-tested; verify block executed for real
+      (both backends built; metal_vs_sim.sh PASS C + llvm, 1 0 1 0 1 0 1 both sides).
+      SUMMARY + llms.txt entries; install.md links here. FOUND+FIXED: --emit-llvm
+      emits .ll/.ld only (never invokes llc; main.rs:238-254) — page documents the
+      real llc+link steps, install.md's LLVM line corrected. NOTE: README has the
+      same stale `--emit-llvm … -o blink.elf` line — fix in the DX-8/DX-9 README pass.
 - [ ] DX-3 `board nrf52840_dk` in std `[metal]`: new `crates/silicac/std/nrf52840_dk.si`
       (body from the Renode-proven inline board in examples/blink_button_nrf52840.si,
       enriched selectively from dts_examples/nrf52840dk.imported.si; provenance +
@@ -1025,3 +1027,4 @@ PASS under the standard env (see Toolchain block below).
 _(append `item — PR #NN — date` here as items land)_
 DX-0 — PR #154 — 2026-07-05
 DX-1 — PR #155 — 2026-07-05
+DX-2 — PR #156 — 2026-07-05
