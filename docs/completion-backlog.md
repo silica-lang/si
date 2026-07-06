@@ -1022,14 +1022,16 @@ PASS under the standard env (see Toolchain block below).
       Renode's real peripheral models" + Running-on-Hardware links where load-bearing;
       two-backends/parity claims untouched. grep "real hardware" README+intro → 0
       hits. Also resolved the DX-2 NOTE (README --emit-llvm line now says .ll/.ld).
-- [ ] DX-9 Close-out re-audit sweep: fresh-eyes pass from a clean checkout executing
-      every documented command (install → toolchain → first program → hardware
-      read-through → porting); grep sweeps (nrfjprog|probe-rs documented; nucleo_f401re
-      only labeled-fictional; bare `silicac` preceded by install pointer); small
-      stragglers fixed in-PR, sizeable ones become noted backlog items; roadmap.md DX
-      status line; llms.txt ↔ SUMMARY consistency. Gate: docs gate; re-audit checklist
-      with per-gap evidence in PR body; announce complete, do NOT re-arm.
-      (deps: DX-1..DX-8)
+- [x] DX-9 Close-out re-audit sweep — PR #163. Fresh GitHub-clone walkthrough with
+      an isolated install root: every documented command green (install, sims, both
+      metal backends incl. manual llc+link, metal_vs_sim PASS C+llvm, objcopy, both
+      importers, cargo test 71 binaries). Sweeps: nrfjprog/probe-rs documented;
+      nucleo only labeled; bare-silicac pages all carry install pointers (FIXED
+      examples.md); FIXED llms.txt missing control-flow + containers (SUMMARY ↔
+      llms.txt now diff-clean); roadmap DX section added.
+      — **DX COMPLETE: 10 items, PRs #154–#163.** All six audit gaps closed; deferred
+      by decision: tree-sitter/LSP/formatter, physical-hardware verification of the
+      flashing steps (page banner'd accordingly), ebnf highlighting.
 
 ### DX completed log
 _(append `item — PR #NN — date` here as items land)_
@@ -1042,3 +1044,4 @@ DX-5 — PR #159 — 2026-07-05
 DX-6 — PR #160 — 2026-07-05
 DX-7 — PR #161 — 2026-07-05
 DX-8 — PR #162 — 2026-07-06
+DX-9 — PR #163 — 2026-07-06
