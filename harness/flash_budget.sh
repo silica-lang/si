@@ -33,7 +33,7 @@ if cargo run -q -- --target metal-nrf52840 "$OVER" -o "$WORK/over.elf" 2>"$over_
   echo "FAIL: oversized program built (expected a flash rejection)"; cat "$over_log"; exit 1
 fi
 cat "$over_log"
-# The linker rejects a region overflow first; the silicac flash gate is the
+# The linker rejects a region overflow first; the sic flash gate is the
 # clean-message backstop.  Either way the build must fail and leave no ELF.
 if grep -qiE "overflow|flash budget exceeded|region .* overflowed" "$over_log"; then
   echo "PASS: oversized program rejected (flash region overflow)."

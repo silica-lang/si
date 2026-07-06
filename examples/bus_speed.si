@@ -12,7 +12,7 @@
 // 400 kHz, so the constraint is satisfied.  Raising the requirement to
 // `>= 1_000_000`, or pointing it at a slower controller, would fail to compile.
 //
-//   silicac --sim examples/bus_speed.si
+//   sic --sim examples/bus_speed.si
 
 device fast_sensor {
   needs {

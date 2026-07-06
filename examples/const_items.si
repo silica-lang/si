@@ -3,7 +3,7 @@
 // read like the literal they name (a decimal const scales at its use site).
 // The std bme280 now names its calibration constants with these.
 //
-//   silicac --sim examples/const_items.si
+//   sic --sim examples/const_items.si
 
 const TICKS_PER_REV = 20
 const REV_TARGET    = 3

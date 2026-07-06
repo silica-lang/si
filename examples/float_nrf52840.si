@@ -1,7 +1,7 @@
 // Runtime float arithmetic on the nRF52840-DK's Cortex-M4F (audit P6-8, §4.3).
 //
-//   silicac --sim                                   examples/float_nrf52840.si
-//   silicac --target metal-nrf52840 --emit-llvm     examples/float_nrf52840.si -o flt
+//   sic --sim                                   examples/float_nrf52840.si
+//   sic --target metal-nrf52840 --emit-llvm     examples/float_nrf52840.si -o flt
 //   ./harness/float_metal.sh                          # sim ≡ metal(LLVM) on Renode
 //
 // Float is opt-in and FPU-gated (§4.1): the SoC declares `fpu`, so `float` cells +

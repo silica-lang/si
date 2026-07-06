@@ -3,8 +3,8 @@
 // underneath — int↔fixed casts shift the binary point, and same-scale add/sub
 // are raw integer ops at the storage width (here Q16.16 → int32_t).
 //
-//   silicac --sim                    examples/fixed.si
-//   silicac --target metal-nrf52840  examples/fixed.si -o fixed.elf
+//   sic --sim                    examples/fixed.si
+//   sic --target metal-nrf52840  examples/fixed.si -o fixed.elf
 //
 // (Decimal/voltage literals like `0.5` / `3v3` and fixed multiply/divide land in
 //  P0-3b / P0-3c; this slice is the type, casts, and add/sub.)

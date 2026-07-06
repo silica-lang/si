@@ -10,7 +10,7 @@
 // cell is allowed.  Deleting the `fpu` line below turns the `reading` cell into a
 // compile error.
 //
-//   silicac --sim examples/fpu.si
+//   sic --sim examples/fpu.si
 
 board dk {
   soc s {

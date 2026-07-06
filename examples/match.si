@@ -8,7 +8,7 @@
 //
 // Here a rolling counter is classified into a small state code each tick.
 //
-//   silicac --sim examples/match.si
+//   sic --sim examples/match.si
 
 board demo {
   soc s {

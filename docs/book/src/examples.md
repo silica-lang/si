@@ -2,7 +2,7 @@
 
 The [`examples/`](https://github.com/silica-lang/si/tree/main/examples) directory holds the
 working `.si` programs that exercise the compiler — host, simulator, and nRF52840 metal.
-Most run in the [simulator](tooling/simulator.md) with `silicac --sim <file>`
+Most run in the [simulator](tooling/simulator.md) with `sic --sim <file>`
 (installation: [Getting Started](getting-started/install.md)); the
 `*_nrf52840.si` programs target real metal (`--target metal-nrf52840`).
 

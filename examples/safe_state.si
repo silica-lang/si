@@ -3,7 +3,7 @@
 // motor (energized at boot) is driven `off` when the control loop's sensor read
 // NAKs — its own bounded, non-yielding `safe` op writes the de-energize bit.
 //
-//   silicac --sim examples/safe_state.si
+//   sic --sim examples/safe_state.si
 
 device motor {
   regs {

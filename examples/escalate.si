@@ -7,7 +7,7 @@
 // the Layer-3 handler: every device drives to its declared safe state (the
 // motor de-energizes) and the declared §5.6 `safe_policy` applies.
 //
-//   silicac --sim examples/escalate.si
+//   sic --sim examples/escalate.si
 
 device motor {
   regs { CTRL : reg32 at 0x00 access rw { enable: bit[0] } }

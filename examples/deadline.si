@@ -6,7 +6,7 @@
 // sensor read is a yielding bus transaction; with a generous budget it finishes
 // in time, but tightening the budget below the transfer latency would reset.
 //
-//   silicac --sim examples/deadline.si
+//   sic --sim examples/deadline.si
 
 board demo {
   soc s {

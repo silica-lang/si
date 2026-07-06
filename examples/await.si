@@ -13,7 +13,7 @@
 // and resumes, so `done` advances.  (With no `arm`, the await would instead time
 // out and the fault disposition would fire.)
 //
-//   silicac --sim examples/await.si
+//   sic --sim examples/await.si
 
 board demo {
   soc s {

@@ -3,7 +3,7 @@
 // The `rx: buffer` parameter is passed BY REFERENCE through the composition
 // (program buffer → composed op → controller primitive).
 //
-//   silicac --sim examples/bus_block_nrf52840.si
+//   sic --sim examples/bus_block_nrf52840.si
 //   RENODE=… ./harness/bus_block.sh              # C backend
 //   RENODE=… BUILD=llvm ./harness/bus_block.sh   # LLVM backend
 

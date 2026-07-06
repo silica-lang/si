@@ -4,7 +4,7 @@
 // the watchdog, and the hardware resets — the backstop a software fault decoder
 // alone cannot provide.
 //
-//   silicac --sim examples/watchdog.si
+//   sic --sim examples/watchdog.si
 
 board rig {
   soc s {

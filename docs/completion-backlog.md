@@ -6,7 +6,7 @@ Plan: `~/.claude/plans/serene-crafting-prism.md`. One item per loop iteration; e
 
 ## Hard gate (every item)
 - `cargo test` 100% green, no warning regressions.
-- A new test covers the feature (inline-program style in `crates/silicac/tests/`).
+- A new test covers the feature (inline-program style in `crates/sic/tests/`).
 - The relevant example compiles/runs on its target; new constructs add an `examples/*.si`.
 - DESIGN.md / phase docs status line updated.
 - `[metal]` items must additionally pass a **Renode run** before being checked off.
@@ -357,7 +357,7 @@ smallest/highest-value → largest. (The first feature PR also introduces this s
       transaction); after `__BUS_IRQHandler` disabled NVIC#8 a stale **pending** survived, and the next
       kick's `__bus_irq_enable()` re-took it spuriously — resuming before the new transfer completed, so
       the reaction fired only ONCE. Fix: each kick clears the bus IRQ pending (`__bus_irq_clear_pending`
-      → NVIC ICPR) before arming (`emit_bus_kick_metal`). Also added `default-run = "silicac"` so
+      → NVIC ICPR) before arming (`emit_bus_kick_metal`). Also added `default-run = "sic"` so
       `cargo run` in the harnesses isn't ambiguous after P2-2's `escape_audit` bin. New
       harness/bus_refire.sh (3 fires/one boot → reads==3); harness/fault_match.sh tightened to **true
       multi-fire** (nak→timeout→arblost→ok in one boot, all PASS); tests/match_stmt.rs
@@ -863,7 +863,7 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       future work. +5 tests.
 - [x] E2 Per-reaction priority — PR #145. `priority <n>` (0..=5) overrides class
       defaults; flows through sim ordering/ceilings/BASEPRI/the C6 NVIC plan
-      (shared lines take the most urgent contender — pinned); `silicac: sched:`
+      (shared lines take the most urgent contender — pinned); `sic: sched:`
       compile report (trigger/priority/deadline + IRQ plan) = RTA groundwork.
       Shared-timer-line latency caveat documented. +4 tests.
 - [ ] E2b Per-priority timer split: distinct-priority `every` groups on separate
@@ -878,7 +878,7 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       __trace_idx; kinds fire/disposition/safe-state/catch-up; yielding = fresh
       fires only; both backends; host-side rendering. NEW harness/trace_ring.sh
       reads the ring from Renode RAM — PASS C+llvm. +3 tests.
-- [x] E5 SVD → regs importer — PR #148. svd_import + silicac::svd: CMSIS-SVD
+- [x] E5 SVD → regs importer — PR #148. svd_import + sic::svd: CMSIS-SVD
       subset → Silica device/regs (dependency-free scanner; bitOffset/bitRange
       forms); emitted text round-trip PARSE-tested; derivedFrom/width/access
       out-of-subset = diagnosed stubs (§8/D10). DTS=topology, SVD=register maps.
@@ -951,12 +951,12 @@ PASS under the standard env (see Toolchain block below).
       highlight.js (hljs 10.1.1) + rendered first-program.html stashed in the session
       scratchpad as the DX-7 base + byte-diff baseline.
 - [x] DX-1 Install on-ramp — PR #155. install.md "Install the CLI" (`cargo install
-      --path crates/silicac --locked`; notes the dts_import/svd_import bins and the
+      --path crates/sic --locked`; notes the dts_import/svd_import bins and the
       build-time-baked std path + `--std` escape hatch; cargo run -- stays as the
-      hacking alternative; book-uses-bare-`silicac` note); first-program.md install
-      pointer + `silicac examples/hello.si` path fix; README build block leads with
+      hacking alternative; book-uses-bare-`sic` note); first-program.md install
+      pointer + `sic examples/hello.si` path fix; README build block leads with
       the install line. Gate: install run for real (5 bins → ~/.cargo/bin);
-      `silicac --sim examples/blink_button.si` + hello from PATH; gen-llms-full clean;
+      `sic --sim examples/blink_button.si` + hello from PATH; gen-llms-full clean;
       mdbook build 0.4.40 exit 0 no warnings.
 - [x] DX-2 Toolchain setup guide — PR #156. getting-started/toolchain.md: task→needs
       matrix; macOS (brew cask OR no-sudo pkgutil payload expand — the Payload/bin
@@ -998,7 +998,7 @@ PASS under the standard env (see Toolchain block below).
       --recover, nrfutil migration note); DK expectations incl. active-low LED phase
       inversion. Flag spelling --chiperase CONFIRMED against the official Nordic
       reference (PR cites all vendor sources). SUMMARY/llms.txt/first-program links.
-      FOUND: installed silicac had gone stale vs the DX-3 loader (needed cargo install
+      FOUND: installed sic had gone stale vs the DX-3 loader (needed cargo install
       --force) — consider an install-freshness note for DX-9.
 - [x] DX-6 Porting guide + importer docs — PR #160. tooling/porting.md with REAL
       runs (nrf52840dk.dts verbatim output + stub notes; Nordic nrf52840.svd WDT vs
@@ -1026,7 +1026,7 @@ PASS under the standard env (see Toolchain block below).
       an isolated install root: every documented command green (install, sims, both
       metal backends incl. manual llc+link, metal_vs_sim PASS C+llvm, objcopy, both
       importers, cargo test 71 binaries). Sweeps: nrfjprog/probe-rs documented;
-      nucleo only labeled; bare-silicac pages all carry install pointers (FIXED
+      nucleo only labeled; bare-sic pages all carry install pointers (FIXED
       examples.md); FIXED llms.txt missing control-flow + containers (SUMMARY ↔
       llms.txt now diff-clean); roadmap DX section added.
       — **DX COMPLETE: 10 items, PRs #154–#163.** All six audit gaps closed; deferred

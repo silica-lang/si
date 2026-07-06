@@ -22,14 +22,14 @@ command -v "$RENODE" >/dev/null 2>&1 || [[ -x "$RENODE" ]] || { echo "SKIP: reno
 
 cd "$REPO"
 echo "== reference: host simulator (IEEE bit patterns) =="
-SIM="$(cargo run -q --bin silicac -- --sim "$EX")"
+SIM="$(cargo run -q --bin sic -- --sim "$EX")"
 sc() { echo "$SIM" | sed -n "s/.*cell $1 = \([0-9][0-9]*\).*/\1/p" | tail -1; }
 S_ACC="$(sc acc)"; S_OUT="$(sc out)"
 echo "sim: acc=$S_ACC out=$S_OUT"
 [[ -n "$S_ACC" && -n "$S_OUT" ]] || { echo "FAIL: sim produced no cells"; exit 1; }
 
 echo "== build float via the LLVM backend (no C), hardware FPU =="
-cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/flt" 2>"$WORK/emit.log" \
+cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/flt" 2>"$WORK/emit.log" \
   || { echo "FAIL: --emit-llvm errored"; cat "$WORK/emit.log"; exit 1; }
 grep -q 'CPACR' "$WORK/flt.ll" || { echo "FAIL: no FPU (CPACR) enable in IR"; exit 1; }
 grep -qE 'fadd float|fmul float' "$WORK/flt.ll" || { echo "FAIL: no float arithmetic in IR"; exit 1; }

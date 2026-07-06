@@ -10,7 +10,7 @@
 // Deleting the `on sys.start` reaction makes the `dev.read()` below a COMPILE
 // error (the thermostat would still be in `idle`) — try it.
 //
-//   silicac --sim examples/typestate.si
+//   sic --sim examples/typestate.si
 
 device thermostat {
   regs {

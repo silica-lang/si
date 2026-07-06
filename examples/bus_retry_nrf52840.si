@@ -6,7 +6,7 @@
 // locals-clear (a stale frame temp read before reassignment used to diverge on
 // the metal retry path) — and recovers, so `samples` keeps climbing.
 //
-//   silicac --sim examples/bus_retry_nrf52840.si
+//   sic --sim examples/bus_retry_nrf52840.si
 //   RENODE=… ./harness/bus_retry.sh              # C backend
 //   RENODE=… BUILD=llvm ./harness/bus_retry.sh   # LLVM backend
 

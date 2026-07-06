@@ -7,7 +7,7 @@
 // single inner transaction (reached through inlining), so `ok v` / `fault <code>`
 // work one composition hop up, unaware of the bus underneath.
 //
-//   silicac --sim examples/fault_match_composed.si
+//   sic --sim examples/fault_match_composed.si
 //   ./harness/fault_match.sh examples/fault_match_composed.si   # sim + metal
 
 board sensor_board {

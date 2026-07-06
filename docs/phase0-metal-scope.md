@@ -20,7 +20,7 @@
 ## Context
 
 The compiler today runs the canonical blink+button program (`examples/blink_button.si`)
-end-to-end in a deterministic host simulator (`silicac --sim`). SIR is already the
+end-to-end in a deterministic host simulator (`sic --sim`). SIR is already the
 target-neutral contract (§6.1): register access lowers to `SirPlace::Reg{device, offset,
 mask, shift, access}` and the priority-ceiling critical section lowers to a `SirStmt::Critical`
 node — both deliberately emitted even though the single-threaded sim treats them as no-ops,
@@ -112,7 +112,7 @@ Toolchain: `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostartfiles -T <generate
 
 ## Progress
 
-**Stage A — done** (verified in Renode). `silicac --target metal-nrf52840
+**Stage A — done** (verified in Renode). `sic --target metal-nrf52840
 examples/boot_nrf52840.si -o boot.elf` generates the linker script from
 `board.soc.memory`, a vector table + reset/startup (`.data` copy, `.bss` zero,
 `sys.start` dispatch, WFI idle), and the freestanding C (no libc). Booting the

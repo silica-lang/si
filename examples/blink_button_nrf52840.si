@@ -2,13 +2,13 @@
 // as examples/blink_button.si, retargeted to nRF hardware: LED1 = P0.13,
 // Button1 = P0.11, GPIO port `gpio0` (nrf_gpio std device).
 //
-// The board is the std-shipped nrf52840_dk (crates/silicac/std/boards/) —
+// The board is the std-shipped nrf52840_dk (crates/sic/std/boards/) —
 // std boards are opt-in, loaded by the explicit `use std.nrf52840_dk` line
 // below.  For a board declared inline in the program file instead, see
 // examples/blink_button.si.
 //
-//   silicac --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
-//   silicac --sim                    examples/blink_button_nrf52840.si
+//   sic --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
+//   sic --sim                    examples/blink_button_nrf52840.si
 //
 // Stage status: B drives the LED at sys.start (one MMIO write, observed on the
 // pin); C wires `every` to SysTick (blink); D wires `on falling` to GPIOTE/NVIC.

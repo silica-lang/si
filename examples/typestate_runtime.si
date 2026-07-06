@@ -7,8 +7,8 @@
 // every `become`) is checked at the call site, and a mismatch drives the system
 // to its safe state (§5.6) — calling an op in the wrong state is undefined.
 //
-//   silicac --sim examples/typestate_runtime.si                 # button @50ms → runs
-//   silicac --target metal-nrf52840 examples/typestate_runtime.si -o t.elf
+//   sic --sim examples/typestate_runtime.si                 # button @50ms → runs
+//   sic --target metal-nrf52840 examples/typestate_runtime.si -o t.elf
 //   ./harness/typestate_runtime.sh                              # sim + metal (Renode)
 //
 // With the button pressed first, the device is `ready` and the periodic read runs

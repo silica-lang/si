@@ -21,14 +21,14 @@ for t in llc arm-none-eabi-gcc renode; do command -v "$t" >/dev/null 2>&1 || { [
 
 echo "== reference: host simulator LED (P0.13) sequence =="
 cd "$REPO"
-SIM="$(cargo run -q --bin silicac -- --sim "$EX")"
+SIM="$(cargo run -q --bin sic -- --sim "$EX")"
 # bit(13) writes after the t=0 sys.start write = the toggle sequence (1,0,1,0,…).
 mapfile -t SIM_SEQ < <(echo "$SIM" | grep -oE 'bit\(13\) = [01]' | grep -oE '[01]$' | tail -n +2)
 echo "sim toggles: ${SIM_SEQ[*]:-<none>}"
 if (( ${#SIM_SEQ[@]} < 4 )); then echo "FAIL: sim did not toggle the LED"; exit 1; fi
 
 echo "== build blink via the LLVM backend (no C) =="
-cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/blink" 2>"$WORK/emit.log" \
+cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/blink" 2>"$WORK/emit.log" \
   || { echo "FAIL: --emit-llvm errored"; cat "$WORK/emit.log"; exit 1; }
 grep -q 'define void @TIMER1_IRQHandler()' "$WORK/blink.ll" || { echo "FAIL: no TIMER1 handler in IR"; exit 1; }
 llc "$WORK/blink.ll" -filetype=obj -o "$WORK/blink.o" 2>"$WORK/llc.log" || { echo "FAIL: llc"; cat "$WORK/llc.log"; exit 1; }

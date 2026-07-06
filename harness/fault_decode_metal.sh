@@ -27,10 +27,10 @@ command -v "$RENODE" >/dev/null 2>&1 || [[ -x "$RENODE" ]] || { echo "SKIP: reno
 
 cd "$REPO"
 echo "== sim decode oracle (the address→owner truth) =="
-cargo run -q --bin silicac -- --sim "$EX" 2>&1 | sed -n 's/.*FAULT (layer 3): \(.*\)/  sim| \1/p'
+cargo run -q --bin sic -- --sim "$EX" 2>&1 | sed -n 's/.*FAULT (layer 3): \(.*\)/  sim| \1/p'
 
 echo "== build via the LLVM backend (no C) =="
-cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/flt" 2>"$WORK/emit.log" \
+cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/flt" 2>"$WORK/emit.log" \
   || { echo "FAIL: --emit-llvm errored"; cat "$WORK/emit.log"; exit 1; }
 grep -q 'define void @HardFault_Handler()' "$WORK/flt.ll" || { echo "FAIL: no HardFault decoder in IR"; exit 1; }
 grep -q '@__owner_start = constant' "$WORK/flt.ll" || { echo "FAIL: no ownership table in IR"; exit 1; }

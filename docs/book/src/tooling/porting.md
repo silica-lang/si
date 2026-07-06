@@ -3,7 +3,7 @@
 Bringing Silica up on a new board is mostly *fact entry*: the memory map, clock sources,
 peripheral base addresses, and register layouts that vendors publish in machine-readable
 form. Two importer tools harvest those facts instead of you transcribing datasheets —
-both install alongside `silicac` (see [Installation](../getting-started/install.md)):
+both install alongside `sic` (see [Installation](../getting-started/install.md)):
 
 - **`dts_import`** — Devicetree (`.dts`) → the board/SoC **topology**: memory regions,
   clocks, which peripherals exist at which addresses.
@@ -22,16 +22,16 @@ dts_import <board.dts>    # skeleton to stdout, notes to stderr
 
 The input is a *flat* DTS (run vendor trees through `cpp` first; the importer has no
 preprocessor). Running it on the checked-in example
-[`crates/silicac/dts_examples/nrf52840dk.dts`](https://github.com/silica-lang/si/blob/main/crates/silicac/dts_examples/nrf52840dk.dts):
+[`crates/sic/dts_examples/nrf52840dk.dts`](https://github.com/silica-lang/si/blob/main/crates/sic/dts_examples/nrf52840dk.dts):
 
 ```sh
-dts_import crates/silicac/dts_examples/nrf52840dk.dts
+dts_import crates/sic/dts_examples/nrf52840dk.dts
 ```
 
 emits exactly this:
 
 ```si
-// Imported from DTS by silicac dts_import (§8, P7-8a/b).
+// Imported from DTS by sic dts_import (§8, P7-8a/b).
 board nrf52840_dk {
   soc nrf52840 {
     memory {
@@ -60,9 +60,9 @@ either one you write, or one whose registers you import next.
 This importer's output is, verbatim, the starting point the std-shipped
 [`nrf52840_dk` board](../language/structure.md#boards-ship-in-std-too) was hand-finished
 from (compare
-[`nrf52840dk.imported.si`](https://github.com/silica-lang/si/blob/main/crates/silicac/dts_examples/nrf52840dk.imported.si)
+[`nrf52840dk.imported.si`](https://github.com/silica-lang/si/blob/main/crates/sic/dts_examples/nrf52840dk.imported.si)
 with
-[`std/boards/nrf52840_dk.si`](https://github.com/silica-lang/si/blob/main/crates/silicac/std/boards/nrf52840_dk.si)):
+[`std/boards/nrf52840_dk.si`](https://github.com/silica-lang/si/blob/main/crates/sic/std/boards/nrf52840_dk.si)):
 the hand-finishing added the remaining DK LEDs/buttons and the provenance notes, and
 dropped the stubs.
 
@@ -106,7 +106,7 @@ device wdt {
 The stderr note explains the one commented line: `RR[%s]` is an SVD `<dim>` register
 *array*, outside the subset, so it is stubbed for hand-expansion. Compare the emitted
 device with the curated
-[`std/nrf_wdt.si`](https://github.com/silica-lang/si/blob/main/crates/silicac/std/nrf_wdt.si):
+[`std/nrf_wdt.si`](https://github.com/silica-lang/si/blob/main/crates/sic/std/nrf_wdt.si):
 the import gets you addresses, access modes, and field layouts; the curation adds what
 SVD cannot express — `w1c`/`pop_on_read` side-effect semantics, `ops`, faults, and
 typestate.
@@ -122,7 +122,7 @@ typestate.
 3. **Hand-finish**: name the devices the stubs pointed at, add the semantics SVD/DTS
    can't carry (register side effects, `ops`, `needs`/interfaces, pin bindings), and
    delete stubs you don't need yet.
-4. **Run it in the simulator** — `silicac --sim` needs no hardware and no cross
+4. **Run it in the simulator** — `sic --sim` needs no hardware and no cross
    toolchain, so a ported board is testable the moment it resolves.
 
 ### The honest scope note

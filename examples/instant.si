@@ -13,7 +13,7 @@
 // previous tick — `now() - last`, an `instant - instant` that yields a
 // `duration`.  After the first tick `period` settles at the 100ms cadence.
 //
-//   silicac --sim examples/instant.si
+//   sic --sim examples/instant.si
 
 board demo {
   soc s {

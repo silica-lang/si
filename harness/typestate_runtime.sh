@@ -23,7 +23,7 @@ RESC="$(mktemp).resc"
 trap 'rm -rf "$ELFDIR" "$RESC"' EXIT
 
 echo "== reference: host simulator (button @50ms arms the device → reads pass) =="
-SIM_TRACE="$(cd "$REPO" && cargo run -q --bin silicac -- --sim "$EX")"
+SIM_TRACE="$(cd "$REPO" && cargo run -q --bin sic -- --sim "$EX")"
 echo "$SIM_TRACE" | sed -n 's/^/  sim| /p' | tail -6
 if ! echo "$SIM_TRACE" | grep -q "cell ticks = 3"; then
   echo "FAIL(sim): expected the armed read to reach ticks=3"; exit 1
@@ -31,7 +31,7 @@ fi
 echo "sim: armed read passes (ticks=3) ✓"
 
 echo "== build metal firmware =="
-(cd "$REPO" && cargo run -q --bin silicac -- --target metal-nrf52840 "$EX" -o "$ELF")
+(cd "$REPO" && cargo run -q --bin sic -- --target metal-nrf52840 "$EX" -o "$ELF")
 addr() { arm-none-eabi-nm "$ELF" | awk -v s="$1" '$3==s{print "0x"$1}'; }
 TICKS="$(addr ticks)"
 [[ -n "$TICKS" ]] || { echo "FAIL: no 'ticks' symbol in $ELF"; exit 1; }

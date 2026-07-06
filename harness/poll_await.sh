@@ -28,7 +28,7 @@ cd "$REPO"
 # Build $1 (.si) → ELF via the LLVM backend; echo the `done` cell after a 0.35s run.
 run_done() {
   local src="$1" name; name="$(basename "$src" .si)"
-  cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$src" -o "$WORK/$name" 2>"$WORK/$name.emit" \
+  cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$src" -o "$WORK/$name" 2>"$WORK/$name.emit" \
     || { echo "FAIL: --emit-llvm $src" >&2; cat "$WORK/$name.emit" >&2; exit 1; }
   llc "$WORK/$name.ll" -filetype=obj -o "$WORK/$name.o" 2>"$WORK/$name.llc" || { echo "FAIL: llc $name" >&2; cat "$WORK/$name.llc" >&2; exit 1; }
   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$WORK/$name.ld" "$WORK/$name.o" -o "$WORK/$name.elf" 2>"$WORK/$name.link" \

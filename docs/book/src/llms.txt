@@ -6,7 +6,7 @@ This file is the LLM-oriented index of the Silica documentation, in the [llms.tx
 
 ## Getting Started
 - [Introduction](https://silica-lang.github.io/si/intro.html): the two design goals (embedded-native, agentic-native) and what works today
-- [Installation & Build](https://silica-lang.github.io/si/getting-started/install.html): Rust toolchain, build/run/test commands, and the `silicac` CLI
+- [Installation & Build](https://silica-lang.github.io/si/getting-started/install.html): Rust toolchain, build/run/test commands, and the `sic` CLI
 - [The Metal Toolchain](https://silica-lang.github.io/si/getting-started/toolchain.html): installing arm-none-eabi-gcc, llc, and Renode on macOS/Linux, and verifying the sim ≡ metal gate
 - [Your First Program](https://silica-lang.github.io/si/getting-started/first-program.html): the canonical blink + button program, explained
 - [Running on Hardware](https://silica-lang.github.io/si/getting-started/hardware.html): flashing the bare-metal image to a physical nRF52840-DK (probe-rs / nrfjprog), with what is and isn't hardware-verified
@@ -48,4 +48,4 @@ This file is the LLM-oriented index of the Silica documentation, in the [llms.tx
 ## Source
 - [DESIGN.md](https://github.com/silica-lang/si/blob/main/docs/DESIGN.md): the authoritative design document / spec
 - [Examples directory](https://github.com/silica-lang/si/tree/main/examples): the 30 example `.si` programs in the repo
-- [Repository](https://github.com/silica-lang/si): the silicac compiler source
+- [Repository](https://github.com/silica-lang/si): the sic compiler source

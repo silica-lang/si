@@ -11,7 +11,7 @@
 // Here the overlay retunes the watchdog window and drops a spare sensor the
 // final image does not need.  Building the program uses the *patched* board.
 //
-//   silicac --sim examples/overlay.si
+//   sic --sim examples/overlay.si
 
 board base {
   soc s {

@@ -21,14 +21,14 @@ command -v "$RENODE" >/dev/null 2>&1 || [[ -x "$RENODE" ]] || { echo "SKIP: reno
 
 cd "$REPO"
 echo "== reference: host simulator final cells =="
-SIM="$(cargo run -q --bin silicac -- --sim "$EX")"
+SIM="$(cargo run -q --bin sic -- --sim "$EX")"
 sim_cell() { echo "$SIM" | sed -n "s/.*cell $1 = \([0-9][0-9]*\).*/\1/p" | tail -1; }
 S_LEN="$(sim_cell len)"; S_SUM="$(sim_cell sum)"; S_N="$(sim_cell n)"
 echo "sim: len=$S_LEN sum=$S_SUM n=$S_N"
 [[ -n "$S_LEN" && -n "$S_SUM" && -n "$S_N" ]] || { echo "FAIL: sim produced no cells"; exit 1; }
 
 echo "== build ring via the LLVM backend (no C) =="
-cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/ring" 2>"$WORK/emit.log" \
+cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/ring" 2>"$WORK/emit.log" \
   || { echo "FAIL: --emit-llvm errored"; cat "$WORK/emit.log"; exit 1; }
 grep -q '@__ring_q_buf' "$WORK/ring.ll" || { echo "FAIL: no ring backing store in IR"; exit 1; }
 llc "$WORK/ring.ll" -filetype=obj -o "$WORK/ring.o" 2>"$WORK/llc.log" || { echo "FAIL: llc"; cat "$WORK/llc.log"; exit 1; }

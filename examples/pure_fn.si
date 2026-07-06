@@ -3,7 +3,7 @@
 // `return` supported, recursion banned.  Cells, registers, and devices are
 // simply not in scope — purity by construction.
 //
-//   silicac --sim examples/pure_fn.si
+//   sic --sim examples/pure_fn.si
 
 const V_MAX = 90
 

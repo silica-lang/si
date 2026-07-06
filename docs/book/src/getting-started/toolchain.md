@@ -1,14 +1,14 @@
 # The Metal Toolchain
 
 Building for the host or running the [simulator](../tooling/simulator.md) needs nothing
-beyond `silicac` (and a system C compiler). Targeting real metal — and proving `sim ≡
+beyond `sic` (and a system C compiler). Targeting real metal — and proving `sim ≡
 metal` in Renode — needs a small cross toolchain. This page is the one-stop setup guide.
 
 ## What you need, by task
 
 | Task | Needs |
 | --- | --- |
-| `silicac --sim <file>` | nothing extra — the simulator is built into `silicac` |
+| `sic --sim <file>` | nothing extra — the simulator is built into `sic` |
 | Host binary (default target) | a system C compiler (`cc`) |
 | `--target metal-nrf52840` (C backend) | `arm-none-eabi-gcc` |
 | `--target metal-nrf52840 --emit-llvm` | `llc` **and** `arm-none-eabi-gcc` (it still links the image) |
@@ -45,7 +45,7 @@ brew install llvm
 
 Homebrew's LLVM is keg-only — `llc` lands in `/opt/homebrew/opt/llvm/bin`, which is *not*
 on `PATH` by default. The harness scripts prepend that directory automatically; for
-direct `silicac --emit-llvm` builds, add it to your `PATH` yourself.
+direct `sic --emit-llvm` builds, add it to your `PATH` yourself.
 
 **Renode** — download the macOS portable package from
 [renode.io](https://renode.io/#downloads) (this project is developed against 1.16.1),
@@ -80,11 +80,11 @@ the end-to-end `sim ≡ metal` gate:
 arm-none-eabi-gcc --version | head -1
 
 # C backend — produces the flashable ELF directly
-silicac --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
+sic --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
 
 # LLVM backend (same target, independent codegen path) — emits blink.ll + blink.ld;
 # assemble and link the image yourself:
-silicac --target metal-nrf52840 --emit-llvm examples/blink_button_nrf52840.si -o blink
+sic --target metal-nrf52840 --emit-llvm examples/blink_button_nrf52840.si -o blink
 llc blink.ll -filetype=obj -o blink.o
 arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T blink.ld blink.o -o blink.elf
 

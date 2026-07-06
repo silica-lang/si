@@ -3,7 +3,7 @@
 This page walks through the two smallest Silica programs: a hello-world host program, and
 the canonical blink + button reactive program.
 
-The commands below use `silicac` directly — [install it](install.md#install-the-cli)
+The commands below use `sic` directly — [install it](install.md#install-the-cli)
 first, or substitute `cargo run -- …` from the repository root.
 
 ## Hello, Silica
@@ -22,7 +22,7 @@ program hello {
 Compile it through the host C backend and run it:
 
 ```sh
-silicac examples/hello.si -o hello
+sic examples/hello.si -o hello
 ./hello
 ```
 
@@ -57,14 +57,14 @@ program blink {
 Run it deterministically in the simulator — no hardware, no cross toolchain:
 
 ```sh
-silicac --sim examples/blink_button_nrf52840.si
+sic --sim examples/blink_button_nrf52840.si
 ```
 
 The *same source* builds into a flashable image once you have
 [the metal toolchain](toolchain.md):
 
 ```sh
-silicac --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
+sic --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
 ```
 
 [Running on Hardware](hardware.md) covers getting that image onto a physical DK.

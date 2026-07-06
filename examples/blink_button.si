@@ -13,7 +13,7 @@
 // not a compiler built-in (§2).
 //
 // Run it deterministically in the host simulator:
-//     silicac --sim examples/blink_button.si
+//     sic --sim examples/blink_button.si
 
 board nucleo_f401re {
   soc stm32f401re {

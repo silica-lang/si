@@ -3,7 +3,7 @@
 // board's address-ownership map into a language-level diagnosis — one to an
 // address no device claims, one inside a device's MMIO region.
 //
-//   silicac --sim examples/fault_nrf52840.si
+//   sic --sim examples/fault_nrf52840.si
 
 board nrf52840_dk {
   soc nrf52840 {

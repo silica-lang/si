@@ -3,7 +3,7 @@
 // with a mandatory `_` arm was the ONLY branch).  No wildcard required;
 // `else if` chains; the A1 typestate branch-meet applies across arms.
 //
-//   silicac --sim examples/if_else.si
+//   sic --sim examples/if_else.si
 
 board demo {
   soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }

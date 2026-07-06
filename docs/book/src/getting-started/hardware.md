@@ -24,7 +24,7 @@ way.
 
 ## What the image is
 
-`silicac --target metal-nrf52840` emits a **whole-flash, bare-metal ELF**:
+`sic --target metal-nrf52840` emits a **whole-flash, bare-metal ELF**:
 
 - The vector table sits at address `0x0` — the linker script is generated from the
   board's `soc.memory` (flash at `0x0`, size 1 MB), not hand-written.
@@ -43,7 +43,7 @@ programs under a debugger.
 ## Build the image
 
 ```sh
-silicac --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
+sic --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
 
 # Some flashers want Intel HEX rather than ELF:
 arm-none-eabi-objcopy -O ihex blink.elf blink.hex

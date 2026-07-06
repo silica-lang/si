@@ -6,7 +6,7 @@
 // budget is now a TIMER2 µs delta: each fire blocks ~30 ms then faults→skip,
 // and the heartbeat keeps the large majority of its ticks.
 //
-//   silicac --sim examples/poll_time_nrf52840.si
+//   sic --sim examples/poll_time_nrf52840.si
 //   RENODE=… ./harness/poll_time.sh              # C backend
 //   RENODE=… BUILD=llvm ./harness/poll_time.sh   # LLVM backend
 

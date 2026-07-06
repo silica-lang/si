@@ -1,5 +1,5 @@
 // Silica hello world — Phase 0
-// Compile: silicac hello.si -o hello
+// Compile: sic hello.si -o hello
 // Run:     ./hello
 
 program hello {

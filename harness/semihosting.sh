@@ -21,7 +21,7 @@ command -v "$RENODE" >/dev/null 2>&1 || [[ -x "$RENODE" ]] || { echo "SKIP: reno
 
 cd "$REPO"
 echo "== reference: simulator stdout =="
-SIM="$(cargo run -q --bin silicac -- --sim "$EX" 2>&1 | sed -n 's/.*print "\(.*\)"/\1/p' | tr -d '\n' | sed 's/\\n/\n/g')"
+SIM="$(cargo run -q --bin sic -- --sim "$EX" 2>&1 | sed -n 's/.*print "\(.*\)"/\1/p' | tr -d '\n' | sed 's/\\n/\n/g')"
 printf 'sim stdout:\n%s\n' "$SIM" | sed 's/^/  | /'
 
 echo "== build metal firmware (${BUILD:-llvm} backend) =="
@@ -30,7 +30,7 @@ if [[ "${BUILD:-llvm}" == "c" ]]; then
   cargo run -q -- --target metal-nrf52840 "$EX" -o "$ELF"
 else
   for t in llc arm-none-eabi-gcc; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP: '$t' not found (need LLVM + ARM toolchain)"; exit 0; }; done
-  cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/sh" 2>"$WORK/emit.log" || { echo "FAIL: --emit-llvm"; cat "$WORK/emit.log"; exit 1; }
+  cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/sh" 2>"$WORK/emit.log" || { echo "FAIL: --emit-llvm"; cat "$WORK/emit.log"; exit 1; }
   grep -q 'bkpt #0xab' "$WORK/sh.ll" || { echo "FAIL: no semihosting BKPT in IR"; exit 1; }
   llc "$WORK/sh.ll" -filetype=obj -o "$WORK/sh.o" 2>"$WORK/llc.log" || { echo "FAIL: llc"; cat "$WORK/llc.log"; exit 1; }
   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$WORK/sh.ld" "$WORK/sh.o" -o "$ELF" 2>"$WORK/link.log" || { echo "FAIL: link"; cat "$WORK/link.log"; exit 1; }

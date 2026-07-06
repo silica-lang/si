@@ -4,7 +4,7 @@
 /docs/book/book/
 /docs/book/src/llms-full.txt
 
-# stray silicac codegen artifacts emitted to the repo root (use -o <tmp>)
+# stray sic codegen artifacts emitted to the repo root (use -o <tmp>)
 /*.c
 /*.ll
 /*.ld

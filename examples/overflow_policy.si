@@ -13,7 +13,7 @@
 // driven to its safe state and the system stops.  Changing the policy to
 // `coalesce` (or omitting it) would instead collapse the re-fire and keep running.
 //
-//   silicac --sim examples/overflow_policy.si
+//   sic --sim examples/overflow_policy.si
 
 board demo {
   soc s {

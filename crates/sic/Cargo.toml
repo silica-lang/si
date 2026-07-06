@@ -1,0 +1,16 @@
+[package]
+name = "sic"
+version = "0.1.0"
+edition = "2021"
+description = "Silica language compiler — Phase 0"
+# Disambiguate `cargo run` now that `src/bin/escape_audit.rs` adds a second
+# binary (audit P2-2) — the harnesses invoke `cargo run -- …` for the compiler.
+default-run = "sic"
+
+[lib]
+name = "sic"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sic"
+path = "src/main.rs"

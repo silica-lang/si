@@ -6,7 +6,7 @@
 // the moment uptime passed 2^32 ns (~4.3 s): `ok` froze while the program kept
 // "running".  With typed locals the arithmetic stays correct indefinitely.
 //
-//   silicac --sim examples/instant_across_yield_nrf52840.si
+//   sic --sim examples/instant_across_yield_nrf52840.si
 //   RENODE=… ./harness/instant_frame.sh              # C backend, 6 s virtual
 //   RENODE=… BUILD=llvm ./harness/instant_frame.sh   # LLVM backend
 

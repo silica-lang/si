@@ -119,7 +119,7 @@ at one virtual instant, so a higher-priority reaction "arriving during" a body r
 
 ### Seeded interleaving exploration
 
-`silicac --sim --interleave <seed> prog.si` narrows the first gap: same-instant events
+`sic --sim --interleave <seed> prog.si` narrows the first gap: same-instant events
 pop in a seed-permuted order (arrival jitter), and a same-instant strictly-higher-priority
 tick or event may preempt a running body at top-level statement boundaries — never inside
 a `critical{}` block, which is one statement and atomic by construction.  For a

@@ -46,7 +46,7 @@ run_ticks() {
   local elf="$WORK/$(basename "$src" .si).elf"
   local resc="$WORK/run.resc"
   if [[ "${BUILD:-c}" == "llvm" ]]; then
-    (cd "$REPO" && cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$src" -o "$WORK/$(basename "$src" .si)")
+    (cd "$REPO" && cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$src" -o "$WORK/$(basename "$src" .si)")
     llc "$WORK/$(basename "$src" .si).ll" -filetype=obj -o "$WORK/$(basename "$src" .si).o" || { echo "FAIL: llc" >&2; exit 1; }
     arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$WORK/$(basename "$src" .si).ld" "$WORK/$(basename "$src" .si).o" -o "$elf" || { echo "FAIL: link" >&2; exit 1; }
   else

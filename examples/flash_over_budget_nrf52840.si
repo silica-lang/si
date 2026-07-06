@@ -2,7 +2,7 @@
 // flash region — the build must be REJECTED rather than producing firmware that
 // would not fit the part.  Used by harness/flash_budget.sh.
 //
-//   silicac --target metal-nrf52840 examples/flash_over_budget_nrf52840.si -o /dev/null
+//   sic --target metal-nrf52840 examples/flash_over_budget_nrf52840.si -o /dev/null
 //   # → build fails (flash region overflowed)
 //
 // The only change from the canonical blink is `flash ... size 256` (256 bytes),

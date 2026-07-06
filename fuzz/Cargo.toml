@@ -1,7 +1,7 @@
 # Audit 2026-07-04 A9: fuzz the compiler front end (lex → parse → resolve).
 # Run with:  cargo +nightly fuzz run frontend   (requires cargo-fuzz)
 [package]
-name = "silicac-fuzz"
+name = "sic-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2021"
@@ -14,7 +14,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-silicac = { path = "../crates/silicac" }
+sic = { path = "../crates/sic" }
 
 [[bin]]
 name = "frontend"
