@@ -950,12 +950,14 @@ PASS under the standard env (see Toolchain block below).
       gen-llms-full.sh + `mdbook build docs/book` baseline PASS, no warnings; built
       highlight.js (hljs 10.1.1) + rendered first-program.html stashed in the session
       scratchpad as the DX-7 base + byte-diff baseline.
-- [ ] DX-1 Install on-ramp: `cargo install --path crates/silicac --locked` documented in
-      install.md ("Install the CLI"; also installs dts_import/svd_import; cargo run --
-      stays as the hacking alternative; note the book uses bare `silicac` from here on);
-      first-program.md pointer + `silicac examples/hello.si` path fix; README build
-      section gets the install line. Gate: docs gate + run the install for real +
-      `silicac --sim examples/blink_button.si` from PATH. (deps: DX-0)
+- [x] DX-1 Install on-ramp — PR #155. install.md "Install the CLI" (`cargo install
+      --path crates/silicac --locked`; notes the dts_import/svd_import bins and the
+      build-time-baked std path + `--std` escape hatch; cargo run -- stays as the
+      hacking alternative; book-uses-bare-`silicac` note); first-program.md install
+      pointer + `silicac examples/hello.si` path fix; README build block leads with
+      the install line. Gate: install run for real (5 bins → ~/.cargo/bin);
+      `silicac --sim examples/blink_button.si` + hello from PATH; gen-llms-full clean;
+      mdbook build 0.4.40 exit 0 no warnings.
 - [ ] DX-2 Toolchain setup guide: new `getting-started/toolchain.md` ("The Metal
       Toolchain") after install.md in SUMMARY — needs-matrix (host cc / arm-gcc / llc /
       Renode); macOS (ARM GCC 15.2 pkg payload-expand workaround + brew cask
@@ -1022,3 +1024,4 @@ PASS under the standard env (see Toolchain block below).
 ### DX completed log
 _(append `item — PR #NN — date` here as items land)_
 DX-0 — PR #154 — 2026-07-05
+DX-1 — PR #155 — 2026-07-05

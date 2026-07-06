@@ -3,6 +3,9 @@
 This page walks through the two smallest Silica programs: a hello-world host program, and
 the canonical blink + button reactive program.
 
+The commands below use `silicac` directly — [install it](install.md#install-the-cli)
+first, or substitute `cargo run -- …` from the repository root.
+
 ## Hello, Silica
 
 The smallest example lives in [`examples/hello.si`](https://github.com/silica-lang/si/blob/main/examples/hello.si):
@@ -19,7 +22,7 @@ program hello {
 Compile it through the host C backend and run it:
 
 ```sh
-silicac hello.si -o hello
+silicac examples/hello.si -o hello
 ./hello
 ```
 

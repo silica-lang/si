@@ -105,7 +105,10 @@ shipped), and float comparisons / int↔float conversion / `f64` on the single-p
 Requires a Rust toolchain (`cargo`).
 
 ```sh
-# Build the compiler
+# Install `silicac` (and the dts_import/svd_import companion tools) onto your PATH...
+cargo install --path crates/silicac --locked
+
+# ...or just build the compiler and use `cargo run --` in place of `silicac`
 cargo build
 
 # Run the blink + button program in the deterministic simulator
