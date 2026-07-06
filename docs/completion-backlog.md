@@ -988,15 +988,18 @@ PASS under the standard env (see Toolchain block below).
       blink_button.si header NOTE (fictional, sim-only); structure/reactive/overlays
       mentions each labeled. Gate: quoted examples sim-run; grep → README 0 hits,
       every book hit a label or label-covered; mdbook/gen-llms-full clean.
-- [ ] DX-5 "Running on Hardware" guide: new `getting-started/hardware.md` (SUMMARY order:
-      install, toolchain, first-program, hardware). Top banner: verified continuously in
-      Renode; flashing steps follow vendor docs, NOT yet run on physical hardware by this
-      project. Image facts (vectors at 0x0, no SoftDevice ⇒ chip-erase, no BLE); build +
-      objcopy to hex; probe-rs path (`probe-rs run --chip nRF52840_xxAA blink.elf`,
-      erase/recover); nrfjprog path (`--program blink.hex --chip-erase --verify -f NRF52
-      --reset`, `--recover`, nrfutil-migration note); expected LED1 P0.13 / Button1 P0.11
-      behavior. Gate: docs gate; ELF build + objcopy executed locally; flasher syntax
-      verified against current vendor docs via web (cited in PR body). (deps: DX-2, DX-3)
+- [x] DX-5 "Running on Hardware" guide — PR #159. getting-started/hardware.md with
+      the honesty banner (Renode-CI-verified up to flashing; flash steps vendor-
+      documented, NOT yet project-run on physical hardware); image facts (whole-flash
+      ELF, vectors at 0x0, no SoftDevice => chiperase, no BLE); semihosting caveat
+      (host_io.print needs a debug session on silicon); build + objcopy (executed for
+      real, vector table visible in record 0); probe-rs path (run/download/reset,
+      erase --allow-erase-all); nrfjprog path (--chiperase --verify -f NRF52 --reset,
+      --recover, nrfutil migration note); DK expectations incl. active-low LED phase
+      inversion. Flag spelling --chiperase CONFIRMED against the official Nordic
+      reference (PR cites all vendor sources). SUMMARY/llms.txt/first-program links.
+      FOUND: installed silicac had gone stale vs the DX-3 loader (needed cargo install
+      --force) — consider an install-freshness note for DX-9.
 - [ ] DX-6 Porting guide + importer docs: new `tooling/porting.md` after targets.md —
       dts_import reference with a real run against dts_examples/nrf52840dk.dts (actual
       output vs the hand-finished .si); svd_import reference with a real run against a
@@ -1034,3 +1037,4 @@ DX-1 — PR #155 — 2026-07-05
 DX-2 — PR #156 — 2026-07-05
 DX-3 — PR #157 — 2026-07-05
 DX-4 — PR #158 — 2026-07-05
+DX-5 — PR #159 — 2026-07-05
