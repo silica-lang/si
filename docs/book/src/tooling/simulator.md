@@ -86,6 +86,23 @@ The first address belongs to no device ("no device claims this address"); the se
 inside a device's MMIO region ("within device `gpio0`"). For how this decoding fits into
 the broader model, see [the fault model](../execution/faults.md).
 
+## In-language assertions: `expect`
+
+Gate logic belongs in the language, not in shell greps over trace text:
+
+```si
+sim app_sim for app {
+  inject btn.falling at 150ms
+  expect samples == 2 at 250ms     // cell state, checked at a virtual instant
+  run until 400ms
+}
+```
+
+An `expect <cond> at <t>` evaluates over the program's **cells** at virtual
+time `t`, after any same-instant reactions. A pass traces `expect — ok`; a
+failure renders a caret diagnostic at the exact `expect` line and the run
+exits nonzero — so a sim scenario is a self-contained test.
+
 ## What the simulator does not model
 
 The default sim is **zero-time and non-preemptive**: a reaction body executes atomically

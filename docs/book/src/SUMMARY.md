@@ -12,6 +12,7 @@
 - [Syntax & Grammar](language/syntax.md)
 - [Programs, Boards, SoCs & Devices](language/structure.md)
 - [The Reactive Model](language/reactive.md)
+- [Control Flow & Functions](language/control-flow.md)
 - [Composed Devices on a Bus](language/composition.md)
 - [Typed Overlays](language/overlays.md)
 
@@ -23,6 +24,7 @@
 - [Faults & Fallibility](types/faults.md)
 - [Time as a Type](types/time.md)
 - [Literals & Compile-time Eval](types/literals.md)
+- [Bounded Containers](types/containers.md)
 
 # Execution Model
 

@@ -46,14 +46,16 @@ independent backends.
 **The language**
 - `program` / `board` / `soc` / `device` (`regs`/`config`/`needs`/`ops`/`emits`), typed pin
   bindings, `cell`, and the `on <event>` / `every <duration>` reactive model.
-- **Control & data:** `match` (over literals *and* over an op's `ok`/`fault <code>` result),
-  `atomic { … }`, `poll`/`await <cond> within <d> else fault <code>`, scheduler `on overflow
-  coalesce|drop_newest|fault`, and `reaction … within <d>` deadlines.
+- **Control & data:** `if`/`else`, bounded `for` (compile-time trip counts), `const` items,
+  pure `fn` (inlined, recursion-banned), `match` (over literals *and* over an op's
+  `ok`/`fault <code>` result), `atomic { … }`, `poll`/`await <cond> within <d> else fault
+  <code>`, scheduler `on overflow coalesce|drop_newest|fault`, `reaction … within <d>`
+  deadlines, and per-reaction `priority <n>`.
 - **Typed numbers:** explicit `as` casts with implicit-narrowing rejected, saturating/wrapping
   operators (`+| -% …`) with **overflow-trap-by-default**, `fixed<I,F>` fixed-point (mul/div,
   decimal + `3v3` voltage literals), runtime `float`/FPU arithmetic, `instant`/`duration` time
-  types with `now()`, and the bounded `ring<T,N>` queue, `buffer<N>` byte buffer, and
-  `pool<T,N>`.
+  types with `now()`, and the bounded containers — `ring<T,N>`, `buffer<N>`, `array<T,N>`,
+  `pool<T,N>` — all statically RAM-budgeted with defined out-of-range behavior.
 - **Devices & state:** `when`-typestate (`states`/`become`, with runtime-precondition lowering
   to a safe-state guard), per-field register access semantics (`rc`/`pop_on_read`, `w1c`,
   multi-field single writes), and compile-time **typed overlays** (`overlay … for board`,

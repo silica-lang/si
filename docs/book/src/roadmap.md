@@ -58,6 +58,24 @@ the Layer-3 fault decoder, drive-safe, poll/await, deadline + watchdog, and semi
 all held to `sim ≡ metal` in Renode. No language changes were needed — exactly the proof the
 purity guard was meant to give. See [Targets & Codegen](tooling/targets.md).
 
+## The P8 audit-remediation campaign (done, 2026-07-05)
+
+A four-way deep audit (language design, front end, backends, execution
+model) produced ~40 findings; all were remediated or explicitly
+dispositioned in 46 single-item PRs (#104–#151) — the finding-by-finding
+evidence map is Part 8 of
+[`docs/audit-2026-07-04.md`](https://github.com/silica-lang/si/blob/main/docs/audit-2026-07-04.md).
+Highlights: the typestate prover made sound under branching; timer-overrun
+catch-up; Layer-3 faults now drive devices safe with a declarable
+`safe_policy`; **the expressiveness floor closed**
+([`if`/`for`/`const`/`fn`/arrays/block transfer](language/control-flow.md));
+the keystone re-proven against Renode's **real** TWI + watchdog models
+(no mocks); CI on every push + nightly Renode smoke; structured diagnostics
+with `--error-format=json`; parser recovery; per-reaction
+[priorities](execution/scheduling.md); in-language
+[sim assertions](tooling/simulator.md); the on-metal trace ring; an SVD
+importer; tickless idle.
+
 ## Phase 4+ — deferred, demand-ordered
 
 Pulled from the deferred register as real projects need them (protocol state machine →
