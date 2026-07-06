@@ -1691,6 +1691,14 @@ what makes the sim usable as CI and as the agent's debug loop rather than a flak
 > peripheral model** — their `await`s time out in sim and validation is Renode-only (the abstract
 > `i2c_controller` remains the sim-modelled bus).
 >
+> **DMA / buffer ownership (audit E7 — design note only).**  EasyDMA-style pointer registers
+> are confronted on paper in `docs/design-notes/dma-buffer-ownership.md`: `lend` (compiler-only,
+> valid solely in `dma_ptr` register stores), hardware-owned flight windows spanning the
+> suspension (single-owner buffer cells, statically enforced), compiler-clamped `dma_count`,
+> RAM-placement rules, and the Renode-real gate story via the EasyDMA-native nRF models.
+> The B6 block-op surface is unchanged — DMA is an implementation strategy of the same
+> signature.  Implementation is P9 scope.
+>
 > **Tickless idle (audit E6, implemented) + the sleep roadmap.**  When the 1 ms TIMER2 tick's
 > only consumers are `await`s and `within` deadlines, the tick ISR **self-disarms** once none
 > is armed (INTENCLR) and any arming site re-enables it (capture → CC[0]+1 ms → INTENSET) — no
