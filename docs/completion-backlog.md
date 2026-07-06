@@ -878,7 +878,11 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       __trace_idx; kinds fire/disposition/safe-state/catch-up; yielding = fresh
       fires only; both backends; host-side rendering. NEW harness/trace_ring.sh
       reads the ring from Renode RAM — PASS C+llvm. +3 tests.
-- [ ] E5 SVD → `regs` importer (companion to `dts_import`).
+- [x] E5 SVD → regs importer — PR #148. svd_import + silicac::svd: CMSIS-SVD
+      subset → Silica device/regs (dependency-free scanner; bitOffset/bitRange
+      forms); emitted text round-trip PARSE-tested; derivedFrom/width/access
+      out-of-subset = diagnosed stubs (§8/D10). DTS=topology, SVD=register maps.
+      +4 tests.
 - [ ] E6 Tickless-idle/low-power groundwork: drop the permanent 1 ms tick when nothing
       is armed; document sleep-state roadmap.
 - [ ] E7 DMA/buffer-ownership design note (D03): confront EasyDMA-style pointer
