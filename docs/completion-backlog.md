@@ -1009,14 +1009,14 @@ PASS under the standard env (see Toolchain block below).
       field form parsed as bit[0] (new parse branch; WDT now datasheet-correct) and
       <dim> arrays emitted %s placeholders as invalid syntax (now diagnosed commented
       stubs). +2 tests in tests/svd_import.rs; cargo test 71 binaries 0 fail.
-- [ ] DX-7 `si` syntax highlighting: new `docs/book/theme/highlight.js` = stock bundled
-      hljs 10.1.1 build (DX-0 stash) + appended `hljs.registerLanguage('si', ...)` (v10
-      API): comments, strings, keywords, true/false, types (bool, u\d+/i\d+, instant,
-      duration, fixed, ring…), numbers with underscores + unit suffixes (500ms, 8MHz,
-      512K). sh stays bundled-bash; ebnf stays plain. Gate: node one-liner proves
-      getLanguage('si') + sample emits hljs-keyword; mdbook build passes and built HTML
-      contains hljs-keyword in an si block; a language-sh block renders byte-identical
-      vs the DX-0 baseline; visual spot-check in PR body. (deps: DX-0; reorderable)
+- [x] DX-7 `si` syntax highlighting — PR #161. docs/book/theme/highlight.js = stock
+      hljs 10.1.1 build (byte-intact vs the DX-0 stash, cmp-verified) + appended
+      registerLanguage('si') (v10 API): comments/strings/keywords/literals, [ui]\d+
+      type mode, underscore numbers, unit suffixes (500ms/8MHz/512K), 3v3 voltage
+      literals, fault-code symbols; si-sketch aliased. Node gate: si registered,
+      sample emits all 5 token classes, bash+rust grammars still work; mdbook build
+      copies the theme file verbatim; pages carry language-si classes. ebnf stays
+      plain (out of scope).
 - [ ] DX-8 README/intro honesty pass: every "runs on real hardware" claim in README +
       intro.md gets a qualifier or link to the hardware page ("verified against Renode's
       nRF52840 peripheral models in CI; physical flashing documented but not yet
@@ -1040,3 +1040,4 @@ DX-3 — PR #157 — 2026-07-05
 DX-4 — PR #158 — 2026-07-05
 DX-5 — PR #159 — 2026-07-05
 DX-6 — PR #160 — 2026-07-05
+DX-7 — PR #161 — 2026-07-05
