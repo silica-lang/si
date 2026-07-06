@@ -54,3 +54,11 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        # The Pages deploy service flakes intermittently ("Deployment failed,
+        # try again later" with a successfully-built artifact) — observed ~3
+        # times during the P8 campaign; a second attempt has always cleared it.
+        continue-on-error: true
+
+      - name: Retry deploy (Pages service flake)
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
