@@ -42,8 +42,9 @@ cargo run -- examples/hello.si -o /tmp/hello && /tmp/hello
 # Build a bare-metal nRF52840 image via the C backend (needs arm-none-eabi-gcc)
 cargo run -- --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
 
-# ...or via the LLVM backend — same metal target, independent codegen path (needs llc)
-cargo run -- --target metal-nrf52840 --emit-llvm examples/blink_button_nrf52840.si -o blink.elf
+# ...or via the LLVM backend — same metal target, independent codegen path (needs llc;
+# emits blink.ll + blink.ld — see The Metal Toolchain for the assemble/link steps)
+cargo run -- --target metal-nrf52840 --emit-llvm examples/blink_button_nrf52840.si -o blink
 
 # Run the test suite
 cargo test
@@ -51,6 +52,10 @@ cargo test
 # End-to-end "sim ≡ metal" gate (needs arm-none-eabi-gcc + Renode); BUILD=llvm for the LLVM path
 RENODE=/path/to/renode ./harness/metal_vs_sim.sh
 ```
+
+The metal-target and harness commands need a small cross toolchain (`arm-none-eabi-gcc`,
+`llc`, Renode) — [The Metal Toolchain](toolchain.md) walks through installing and
+verifying all of it on macOS and Linux.
 
 ## The `silicac` CLI
 

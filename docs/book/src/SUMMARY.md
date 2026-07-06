@@ -5,6 +5,7 @@
 # Getting Started
 
 - [Installation & Build](getting-started/install.md)
+- [The Metal Toolchain](getting-started/toolchain.md)
 - [Your First Program](getting-started/first-program.md)
 
 # Language Guide
