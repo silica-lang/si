@@ -50,6 +50,13 @@ pub fn default_std_dir() -> PathBuf {
 /// dependencies.  Dependencies are DERIVED, not tabulated: a file that
 /// `implements X` or declares `needs { _ : X }` depends on whichever std file
 /// defines interface `X` — no peripheral names in the compiler core (§2).
+///
+/// Boards ship under `<dir>/boards/` and are reachable ONLY here (DX-3): an
+/// explicit `use std.<board-file>` loads the board plus the device types its
+/// instances reference.  `load_std_items` (the implicit load-all path) skips
+/// `boards/` on purpose — a duplicate board name is a compile error (audit
+/// A12), so opt-in is what keeps programs with same-named inline boards
+/// compiling.
 pub fn load_std_selected(dir: &Path, names: &[String]) -> Result<Vec<ast::Item>, String> {
     // Parse every std file once; record what it defines and references.
     struct StdFile {
@@ -66,6 +73,12 @@ pub fn load_std_selected(dir: &Path, names: &[String]) -> Result<Vec<ast::Item>,
             .collect(),
         Err(_) => Vec::new(),
     };
+    if let Ok(rd) = std::fs::read_dir(dir.join("boards")) {
+        paths.extend(
+            rd.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().map(|e| e == "si").unwrap_or(false)),
+        );
+    }
     paths.sort();
     for path in &paths {
         let src = std::fs::read_to_string(path)
@@ -78,6 +91,10 @@ pub fn load_std_selected(dir: &Path, names: &[String]) -> Result<Vec<ast::Item>,
             match item {
                 ast::Item::Interface(i) => defines.push(i.name.name.clone()),
                 ast::Item::Device(d) => {
+                    // A device DEFINES its own name too (DX-3): board files
+                    // reference device types by name, and that edge needs a
+                    // definer to land on.
+                    defines.push(d.name.name.clone());
                     for imp in &d.implements {
                         references.push(imp.name.clone());
                     }
@@ -85,6 +102,15 @@ pub fn load_std_selected(dir: &Path, names: &[String]) -> Result<Vec<ast::Item>,
                         for nd in &ns.needs {
                             references.push(nd.ty.name.clone());
                         }
+                    }
+                }
+                // A board REFERENCES the device type of every peripheral
+                // instance (DX-3): `use std.nrf52840_dk` must pull nrf_gpio
+                // along structurally, still with no peripheral names in the
+                // compiler core.
+                ast::Item::Board(b) => {
+                    for inst in &b.instances {
+                        references.push(inst.device_ty.name.clone());
                     }
                 }
                 _ => {}
@@ -136,6 +162,10 @@ pub fn load_std_selected(dir: &Path, names: &[String]) -> Result<Vec<ast::Item>,
     Ok(items)
 }
 
+/// The legacy implicit-global path: every top-level `.si` file in `dir`.
+/// Deliberately does NOT descend into `<dir>/boards/` (DX-3): std boards are
+/// opt-in via `use std.<board-file>` so they can never collide with a
+/// same-named board declared inline (duplicate board = compile error, A12).
 pub fn load_std_items(dir: &Path) -> Result<Vec<ast::Item>, String> {
     let mut paths: Vec<PathBuf> = match std::fs::read_dir(dir) {
         Ok(rd) => rd

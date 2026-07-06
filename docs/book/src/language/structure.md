@@ -191,3 +191,27 @@ use std.nrf_twi     // this std file + its interface dependencies — nothing el
 With any `use std.<name>` present, only the named files (plus the interfaces
 they `implements`/`needs` — derived structurally) are loaded; a typo'd name
 errors with the available list. User-module namespaces are future work.
+
+### Boards ship in std too
+
+Ready-made `board` definitions live under `std/boards/` — the nRF52840-DK is
+`use std.nrf52840_dk`, which loads the board *and* (structurally) the device
+types its instances reference, so a metal program needs no board boilerplate
+at all:
+
+```si
+use std.nrf52840_dk
+
+program blink {
+  use board nrf52840_dk as dk
+  let led = dk.led_user
+  cell lit : bool = false
+  every 500ms { lit = not lit; led.set(lit) }
+}
+```
+
+Std boards are **opt-in**: they are invisible to the implicit load-all path,
+so a program that declares its own `board nrf52840_dk` inline (as several
+examples do) never collides with the std one — a duplicate board name is a
+compile error. See [`examples/blink_std_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/blink_std_nrf52840.si)
+for the smallest complete program.
