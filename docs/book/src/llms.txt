@@ -15,6 +15,7 @@ This file is the LLM-oriented index of the Silica documentation, in the [llms.tx
 - [Syntax & Grammar](https://silica-lang.github.io/si/language/syntax.html): the machine-friendly grammar and its design constraints
 - [Programs, Boards, SoCs & Devices](https://silica-lang.github.io/si/language/structure.html): the top-level declarations and how they wire together
 - [The Reactive Model](https://silica-lang.github.io/si/language/reactive.html): `every <duration>` and `on <event>` reactions
+- [Control Flow & Functions](https://silica-lang.github.io/si/language/control-flow.html): if/else, bounded for, const items, pure fn, match
 - [Composed Devices on a Bus](https://silica-lang.github.io/si/language/composition.html): building higher-level devices over i2c/spi
 - [Typed Overlays](https://silica-lang.github.io/si/language/overlays.html): typed configuration patches
 
@@ -25,6 +26,7 @@ This file is the LLM-oriented index of the Silica documentation, in the [llms.tx
 - [Faults & Fallibility](https://silica-lang.github.io/si/types/faults.html): typed fallibility and fault propagation
 - [Time as a Type](https://silica-lang.github.io/si/types/time.html): instants vs durations, `now()`, duration literals
 - [Literals & Compile-time Evaluation](https://silica-lang.github.io/si/types/literals.html): typed literals and const evaluation
+- [Bounded Containers](https://silica-lang.github.io/si/types/containers.html): ring, buffer, array, pool — statically RAM-budgeted with defined out-of-range behavior
 
 ## Execution Model
 - [Reactive Scheduling](https://silica-lang.github.io/si/execution/scheduling.html): how reactions are scheduled and prioritized
