@@ -58,6 +58,33 @@ When several reactions are runnable at once, they run in a deterministic order: 
 priority, with ties broken by a stable compile-time order. Same inputs produce the same order, on
 metal and in the simulator alike.
 
+### Explicit priorities
+
+A reaction may override its trigger-class default (timers 1, device events
+2) with `priority <n>` (0..=5):
+
+```si
+every 100ms priority 4 { control_step() }      // outranks everything below
+on button.falling priority 3 { presses = presses + 1 }
+every 100ms { housekeeping = housekeeping + 1 } // default priority 1
+```
+
+Priorities flow through the simulator's ordering, the auto-computed critical
+ceilings, and the NVIC plan on metal. Every metal compile prints a
+`silicac: sched:` report — each reaction's trigger, priority, and deadline
+plus the derived IRQ plan — the groundwork for response-time analysis.
+(Caveat: all `every` reactions share one timer interrupt line, which takes
+the most urgent contender's priority; a long low-priority timer body can
+delay a mid-priority event by its own length.)
+
+### Tickless idle
+
+When the 1 ms system tick's only consumers are `await`s and `within`
+deadlines, the tick interrupt self-disarms while nothing is armed and
+re-arms on demand — no permanent 1 ms wakeup. Programs using `now()` (which
+needs wrap bookkeeping) or a watchdog (which needs the wake cadence) keep
+the permanent tick.
+
 ### Missed timer ticks
 
 Missed `every` ticks follow the overrun rule: coalesced by default, and observable via the

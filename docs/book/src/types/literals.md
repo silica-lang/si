@@ -36,3 +36,25 @@ sized: a pool's size must be a `comptime` value, so it is known before the progr
 runs. The same evaluator produces the linker script, the vector table, and the
 `.data`/`.bss` layout from the board type — so the constants you write and the
 artifacts the toolchain emits come from one source of truth.
+
+## Named constants: `const`
+
+```si
+const BME280_ADDR = 0x76
+const SPAN        = 80.0          // fixed-point decimal
+const SLOW        = 5ms           // duration (carries the time kind)
+```
+
+Top-level `const` items fold at compile time, in declaration order (a const
+may reference earlier consts), and behave exactly like writing the literal
+in place — a decimal const adopts the fixed-point scale of each use site.
+They work in expressions, `for` bounds, and container capacities. See
+[Control Flow & Functions](../language/control-flow.md).
+
+## Voltage forms are unit sugar
+
+`3v3` / `1v8` lex as fixed-point decimals with a readable unit annotation —
+they are **not** a checked dimension. The places a voltage matters (pin
+bindings, supply rails) are structural board declarations the type system
+already scopes; a dimensional-analysis layer was considered and declined
+(audit D6).

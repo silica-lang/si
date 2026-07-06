@@ -178,3 +178,16 @@ A program `use`s a board, binds convenient `let` names to entities on it,
 declares any shared `cell` state, and then lists its reactions. The two reaction
 forms — `every <duration>` and `on <event>` — are the whole concurrency model.
 The next chapter, [The Reactive Model](reactive.md), is all about them.
+
+## Importing the standard library
+
+By default the std library is implicitly visible (deprecated-compat). A
+module can instead declare exactly what it uses:
+
+```si
+use std.nrf_twi     // this std file + its interface dependencies — nothing else
+```
+
+With any `use std.<name>` present, only the named files (plus the interfaces
+they `implements`/`needs` — derived structurally) are loaded; a typo'd name
+errors with the available list. User-module namespaces are future work.

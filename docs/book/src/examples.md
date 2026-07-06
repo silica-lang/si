@@ -16,6 +16,36 @@ Most run in the [simulator](tooling/simulator.md) with `silicac --sim <file>`; t
 - [`match.si`](https://github.com/silica-lang/si/blob/main/examples/match.si) — pattern
   matching with `match`.
 
+## Control flow, functions & containers (P8)
+
+- [`if_else.si`](https://github.com/silica-lang/si/blob/main/examples/if_else.si) — the plain conditional and its typestate meet.
+- [`for_loop.si`](https://github.com/silica-lang/si/blob/main/examples/for_loop.si) — bounded loops with compile-time trip counts
+  (and in-language `expect` assertions in its sim block).
+- [`const_items.si`](https://github.com/silica-lang/si/blob/main/examples/const_items.si) — named compile-time constants,
+  including fixed-point decimals.
+- [`pure_fn.si`](https://github.com/silica-lang/si/blob/main/examples/pure_fn.si) — pure functions: inlined, recursion-banned,
+  early `return`, clamp-style helpers.
+- [`arrays.si`](https://github.com/silica-lang/si/blob/main/examples/arrays.si) — `array<T,N>`: sample windows, bounds-checked
+  access, defined out-of-range behavior.
+- [`priorities_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/priorities_nrf52840.si) — per-reaction
+  `priority <n>` and the compile-time scheduling report.
+
+## Buses, real drivers & power (P8)
+
+- [`bus_block_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/bus_block_nrf52840.si) — the block-transfer
+  primitive: ONE suspension moves a whole frame through by-reference buffers.
+- [`chipid_real_twi_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/chipid_real_twi_nrf52840.si) — the honesty
+  keystone: a Silica-authored TWI driver (`std/nrf_twi.si`, plain register writes
+  + `await`) reads a real BMP180's chip ID through Renode's real TWI model.
+- [`wdt_real_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/wdt_real_nrf52840.si) — the real nRF52840
+  watchdog resets a wedged machine (no mock).
+- [`safe_policy_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/safe_policy_nrf52840.si) — `safe_policy =
+  hold | reset` after a Layer-3 fault, with the `.noinit` latch surviving reboot.
+- [`tickless_nrf52840.si`](https://github.com/silica-lang/si/blob/main/examples/tickless_nrf52840.si) — the 1 ms tick self-disarms
+  between await windows.
+- [`typestate.si`](https://github.com/silica-lang/si/blob/main/examples/typestate.si) — the boot-init idiom: `on sys.start`
+  configuration statically proves `when`-guards for steady-state reactions.
+
 ## Numbers & data
 
 - [`casts.si`](https://github.com/silica-lang/si/blob/main/examples/casts.si) — explicit
