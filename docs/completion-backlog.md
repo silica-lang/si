@@ -895,8 +895,14 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       across the suspension, reclaim-on-fault obligation, Renode-real gate story
       (EasyDMA-native models), B6 caller surface unchanged. Implementation = P9.
       — **Cluster P8-E complete (7/7 + E2b queued post-P8).**
-- [ ] FINAL Re-audit sweep: verify every finding in `docs/audit-2026-07-04.md` is fixed
-      (cite test/PR) or dispositioned; add a resolution column to the audit doc.
+- [x] FINAL Re-audit sweep — PR #151. Every audit finding (C1–C4, H1–H13, M1–M10,
+      the 16-row drift register) verified fixed with cited PR + test/gate, or
+      explicitly dispositioned — the finding-by-finding evidence map is
+      **Part 8 — Resolution register** in docs/audit-2026-07-04.md. At close:
+      70 hermetic test files green, metal_vs_sim PASS on both backends, CI on
+      every push + nightly Renode smoke. Carried forward with reasoning: C3b,
+      E2b, D3-residual, E6 sleep roadmap, E7 DMA implementation (P9).
+      — **P8 COMPLETE: 46 items, PRs #104–#151.**
 
 ### P8 completed log
 _(append `item — PR #NN — date` here as items land)_
