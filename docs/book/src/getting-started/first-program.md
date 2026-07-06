@@ -67,6 +67,8 @@ The *same source* builds into a flashable image once you have
 silicac --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
 ```
 
+[Running on Hardware](hardware.md) covers getting that image onto a physical DK.
+
 ### What each piece means
 
 - **`use std.nrf52840_dk`** — loads the nRF52840-DK [board](../language/structure.md)

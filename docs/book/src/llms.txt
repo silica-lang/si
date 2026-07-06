@@ -9,6 +9,7 @@ This file is the LLM-oriented index of the Silica documentation, in the [llms.tx
 - [Installation & Build](https://silica-lang.github.io/si/getting-started/install.html): Rust toolchain, build/run/test commands, and the `silicac` CLI
 - [The Metal Toolchain](https://silica-lang.github.io/si/getting-started/toolchain.html): installing arm-none-eabi-gcc, llc, and Renode on macOS/Linux, and verifying the sim ≡ metal gate
 - [Your First Program](https://silica-lang.github.io/si/getting-started/first-program.html): the canonical blink + button program, explained
+- [Running on Hardware](https://silica-lang.github.io/si/getting-started/hardware.html): flashing the bare-metal image to a physical nRF52840-DK (probe-rs / nrfjprog), with what is and isn't hardware-verified
 
 ## Language Guide
 - [Syntax & Grammar](https://silica-lang.github.io/si/language/syntax.html): the machine-friendly grammar and its design constraints
