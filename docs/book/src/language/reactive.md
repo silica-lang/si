@@ -34,7 +34,10 @@ is covered in [Scheduling](../execution/scheduling.md).
 ## A complete program: blink + button
 
 Here is the canonical reactive slice. An LED toggles on a timer, and a button
-press toggles the *same* state.
+press toggles the *same* state. (This quotes
+[`examples/blink_button.si`](https://github.com/silica-lang/si/blob/main/examples/blink_button.si),
+whose `nucleo_f401re` board is a fictional inline demo board — the same program on the
+real std-shipped board is `examples/blink_button_nrf52840.si`.)
 
 ```si
 program blink {

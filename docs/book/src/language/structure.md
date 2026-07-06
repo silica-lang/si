@@ -88,6 +88,10 @@ Devicetree board file — types in the language, named references instead of
 phandles, grammar-level relations instead of cell arrays, and typed literals
 instead of preprocessor macros.
 
+(The `nucleo_f401re` board used as the running example here and elsewhere in
+the book is *fictional* — an STM32-style sketch for illustrating the syntax.
+The shipped metal target is the nRF52840; see [boards in std](#boards-ship-in-std-too).)
+
 ```si
 board nucleo_f401re {
   soc stm32f401re {

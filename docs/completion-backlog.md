@@ -981,12 +981,13 @@ PASS under the standard env (see Toolchain block below).
       tests/std_board.rs incl. the pinned opt-in/caveat behaviors. Gate: cargo test
       71 binaries 0 fail; metal_vs_sim PASS C + llvm (1 0 1 0 1 0 1) exercising the
       std board on metal; mdbook/gen-llms-full clean.
-- [ ] DX-4 De-fictionalize first-program + README: first-program.md leads with the real
-      std board (sim first, forward-links); README snippet swaps nucleo_f401re →
-      nrf52840_dk; examples/blink_button.si KEPT but header-labeled "fictional board,
-      sim-only demo of inline board authoring". Gate: docs gate; sim-run every quoted
-      example; `grep -rn nucleo_f401re docs/ README.md` → only labeled-fictional hits.
-      (deps: DX-3)
+- [x] DX-4 De-fictionalize first-program + README — PR #158. first-program.md blink+
+      button leads with the REAL blink_button_nrf52840.si (std board, sim first, metal
+      build + toolchain forward link) + new "Defining a board yourself" section;
+      README snippet swapped to the real std-board program (compile-checked);
+      blink_button.si header NOTE (fictional, sim-only); structure/reactive/overlays
+      mentions each labeled. Gate: quoted examples sim-run; grep → README 0 hits,
+      every book hit a label or label-covered; mdbook/gen-llms-full clean.
 - [ ] DX-5 "Running on Hardware" guide: new `getting-started/hardware.md` (SUMMARY order:
       install, toolchain, first-program, hardware). Top banner: verified continuously in
       Renode; flashing steps follow vendor docs, NOT yet run on physical hardware by this
@@ -1032,3 +1033,4 @@ DX-0 — PR #154 — 2026-07-05
 DX-1 — PR #155 — 2026-07-05
 DX-2 — PR #156 — 2026-07-05
 DX-3 — PR #157 — 2026-07-05
+DX-4 — PR #158 — 2026-07-05

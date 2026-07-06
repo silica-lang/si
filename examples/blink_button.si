@@ -1,5 +1,11 @@
 // blink + button — the canonical reactive-core slice (DESIGN.md §3.4, §9.6).
 //
+// NOTE: the `nucleo_f401re` board below is FICTIONAL — an STM32-style board
+// sketched inline to demonstrate board authoring, runnable only in the
+// simulator (STM32 is not a supported metal target).  The same program on
+// real, flashable hardware is examples/blink_button_nrf52840.si, which uses
+// the std-shipped nrf52840_dk board instead of an inline one.
+//
 // `every 500ms` toggles an LED cell, and `on button.falling` toggles the *same*
 // cell.  Because two reactions touch `lit`, the compiler computes a critical
 // section automatically (priority-ceiling, §5.5) — there is no `disable_irq`

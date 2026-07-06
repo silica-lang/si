@@ -11,7 +11,8 @@ use to edit a program's graph; the two goals collapse into one mechanism.
 
 ```si-sketch
 // (design sketch: `extend` is parsed but deliberately rejected — only
-// `set`/`remove` are implemented.)
+// `set`/`remove` are implemented.  `nucleo_f401re` is the book's fictional
+// demo board.)
 overlay tune_uart for board.nucleo_f401re {
   set    usart2.config.baud = 9_600
   extend usart2.needs { dma_tx = soc.dma1.stream6 }
