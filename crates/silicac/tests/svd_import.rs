@@ -33,12 +33,28 @@ const SVD: &str = r#"<?xml version="1.0" encoding="utf-8"?>
               <name>PRESCALER</name>
               <bitRange>[11:8]</bitRange>
             </field>
+            <field>
+              <name>COMPARE1</name>
+              <lsb>17</lsb>
+              <msb>17</msb>
+            </field>
+            <field>
+              <name>MODE2</name>
+              <lsb>4</lsb>
+              <msb>6</msb>
+            </field>
           </fields>
         </register>
         <register>
           <name>WIDE</name>
           <addressOffset>0x400</addressOffset>
           <size>64</size>
+        </register>
+        <register>
+          <name>CC[%s]</name>
+          <addressOffset>0x540</addressOffset>
+          <dim>6</dim>
+          <dimIncrement>4</dimIncrement>
         </register>
       </registers>
     </peripheral>
@@ -68,7 +84,24 @@ fn registers_fields_and_access_map_correctly() {
     let s = &import.source;
     assert!(s.contains("device timer9 {"), "{s}");
     assert!(s.contains("TASKS_START : reg32 at 0x000 access wo {  }"), "{s}");
-    assert!(s.contains("INTENSET : reg32 at 0x304 access rw { compare0: bit[16], prescaler: field[11:8] }"), "{s}");
+    // prescaler exercises bitRange, compare1/mode2 the lsb/msb form Nordic's
+    // real nrf52840.svd uses (imported as bit[0] before DX-6).
+    assert!(s.contains("INTENSET : reg32 at 0x304 access rw { compare0: bit[16], prescaler: field[11:8], compare1: bit[17], mode2: field[6:4] }"), "{s}");
+}
+
+#[test]
+fn dim_register_arrays_are_diagnosed_stubs() {
+    // `CC[%s]` (<dim> array) must never reach the output as (invalid) Silica
+    // syntax — before DX-6 it was emitted verbatim with no diagnostic.
+    let periphs = svd::parse(SVD).expect("parse");
+    let import = svd::to_silica(&periphs);
+    assert!(
+        import.diagnostics.iter().any(|d| d.contains("<dim>") && d.contains("CC[%s]")),
+        "{:?}",
+        import.diagnostics
+    );
+    assert!(import.source.contains("// CC[%s] at 0x540"), "{}", import.source);
+    assert!(!import.source.contains("CC[%s] : reg32"), "{}", import.source);
 }
 
 #[test]

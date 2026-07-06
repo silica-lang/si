@@ -41,6 +41,7 @@
 
 - [The Deterministic Simulator](tooling/simulator.md)
 - [Targets & Codegen](tooling/targets.md)
+- [Porting: New Boards, SoCs & the Importers](tooling/porting.md)
 
 # Reference
 

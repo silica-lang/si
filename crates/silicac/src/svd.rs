@@ -121,13 +121,19 @@ pub fn parse(xml: &str) -> Result<Vec<SvdPeripheral>, String> {
             let mut fields = Vec::new();
             for (_, f) in blocks(r, "field") {
                 let fname = text(f, "name").unwrap_or("f").to_string();
-                // Either bitOffset/bitWidth or bitRange [msb:lsb].
+                // One of SVD's three field-position forms: bitRange [msb:lsb],
+                // lsb/msb element pairs (what Nordic's nrf52840.svd uses), or
+                // bitOffset/bitWidth.
                 let (off, width) = if let Some(range) = text(f, "bitRange") {
                     let inner = range.trim_start_matches('[').trim_end_matches(']');
                     let mut it = inner.split(':');
                     let msb: u32 = it.next().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
                     let lsb: u32 = it.next().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
                     (lsb, msb.saturating_sub(lsb) + 1)
+                } else if let (Some(lsb), Some(msb)) =
+                    (text(f, "lsb").and_then(num), text(f, "msb").and_then(num))
+                {
+                    (lsb as u32, (msb as u32).saturating_sub(lsb as u32) + 1)
                 } else {
                     (
                         text(f, "bitOffset").and_then(num).unwrap_or(0) as u32,
@@ -181,6 +187,20 @@ pub fn to_silica(peripherals: &[SvdPeripheral]) -> Import {
         out.push_str(&format!("// peripheral {} at 0x{:08x}\n", p.name, p.base));
         out.push_str(&format!("device {} {{\n  regs {{\n", ident(&p.name)));
         for r in &p.registers {
+            // `<dim>` register arrays keep their `%s` placeholder name in the
+            // parsed subset — diagnose them as stubs, never emit the
+            // placeholder as (invalid) Silica syntax.
+            if r.name.contains("%s") {
+                diagnostics.push(format!(
+                    "register {}.{}: <dim> register arrays are unsupported — emitted as a commented stub",
+                    p.name, r.name
+                ));
+                out.push_str(&format!(
+                    "    // {} at 0x{:03x}: <dim> register array — expand by hand\n",
+                    r.name, r.offset
+                ));
+                continue;
+            }
             let width_kw = match r.size_bits {
                 8 => "reg8",
                 16 => "reg16",
