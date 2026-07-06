@@ -9,7 +9,7 @@
 // the system parks in the safe state and — new in A6 — KEEPS FEEDING the
 // watchdog, so "hold" is no longer defeated by a watchdog reset.
 //
-//   silicac --sim examples/safe_policy_nrf52840.si
+//   sic --sim examples/safe_policy_nrf52840.si
 //   RENODE=… ./harness/safe_policy.sh              # C backend
 //   RENODE=… BUILD=llvm ./harness/safe_policy.sh   # LLVM backend
 //

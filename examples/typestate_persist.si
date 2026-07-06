@@ -4,7 +4,7 @@
 // the `read()` below was a compile error; now `sys.start`'s `power_on()` (which
 // `become ready`) proves the sensor is `ready` in the periodic reaction.
 //
-//   silicac --sim examples/typestate_persist.si
+//   sic --sim examples/typestate_persist.si
 
 device sensor {
   regs {

@@ -27,7 +27,7 @@ done
 
 echo "== emit metal LLVM IR + linker script (no C backend involved) =="
 cd "$REPO"
-cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/boot" 2>"$WORK/emit.log" \
+cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/boot" 2>"$WORK/emit.log" \
   || { echo "FAIL: --emit-llvm --target metal-nrf52840 errored"; cat "$WORK/emit.log"; exit 1; }
 LL="$WORK/boot.ll"; LD="$WORK/boot.ld"
 cat "$LL"

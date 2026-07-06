@@ -46,7 +46,7 @@ run_missed() {
   local resc="$WORK/run.resc"
   if [[ "${BUILD:-c}" == "llvm" ]]; then
     local stem="$WORK/$(basename "$src" .si)"
-    (cd "$REPO" && cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$src" -o "$stem")
+    (cd "$REPO" && cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$src" -o "$stem")
     llc "$stem.ll" -filetype=obj -o "$stem.o" || { echo "FAIL: llc" >&2; exit 1; }
     arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$stem.ld" "$stem.o" -o "$elf" || { echo "FAIL: link" >&2; exit 1; }
   else

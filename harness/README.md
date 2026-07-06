@@ -1,7 +1,7 @@
 # Metal validation harness
 
 These scripts are the **sim ≡ metal** gates: each proves the *same* `.si` program
-produces the *same* observable behaviour in the host simulator (`silicac --sim`)
+produces the *same* observable behaviour in the host simulator (`sic --sim`)
 and on real hardware (nRF52840, run in Renode). Together they cover the whole
 runtime — the [full catalog](#full-gate-catalog) is at the bottom; the foundational
 gates are written up in detail below.
@@ -195,8 +195,8 @@ abstract controllers.
 
 ## Notes
 
-- The hermetic codegen tests in `crates/silicac/tests/metal_codegen.rs` and
-  `crates/silicac/tests/llvm_canary.rs` run in CI without Renode/arm-gcc/llc; these
+- The hermetic codegen tests in `crates/sic/tests/metal_codegen.rs` and
+  `crates/sic/tests/llvm_canary.rs` run in CI without Renode/arm-gcc/llc; these
   harnesses are the end-to-end on-metal complement and need the toolchain, so they
   run on demand rather than in `cargo test`. The interleave example's sim oracle is
   additionally guarded hermetically by

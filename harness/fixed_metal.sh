@@ -21,14 +21,14 @@ command -v "$RENODE" >/dev/null 2>&1 || [[ -x "$RENODE" ]] || { echo "SKIP: reno
 
 cd "$REPO"
 echo "== reference: host simulator =="
-SIM="$(cargo run -q --bin silicac -- --sim "$EX")"
+SIM="$(cargo run -q --bin sic -- --sim "$EX")"
 sc() { echo "$SIM" | sed -n "s/.*cell $1 = \([0-9][0-9]*\).*/\1/p" | tail -1; }
 S_TRIPLE="$(sc triple)"; S_QUARTER="$(sc quarter)"; S_N="$(sc n)"
 echo "sim: triple=$S_TRIPLE quarter=$S_QUARTER n=$S_N"
 [[ -n "$S_TRIPLE" && -n "$S_QUARTER" && -n "$S_N" ]] || { echo "FAIL: sim produced no cells"; exit 1; }
 
 echo "== build fixed via the LLVM backend (no C) =="
-cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/fx" 2>"$WORK/emit.log" \
+cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/fx" 2>"$WORK/emit.log" \
   || { echo "FAIL: --emit-llvm errored"; cat "$WORK/emit.log"; exit 1; }
 grep -qE 'mul i64|sdiv i64|udiv i64' "$WORK/fx.ll" || { echo "FAIL: no fixed-point 64-bit math in IR"; exit 1; }
 grep -q '; unsupported expr' "$WORK/fx.ll" && { echo "FAIL: an unsupported expr remained"; exit 1; }

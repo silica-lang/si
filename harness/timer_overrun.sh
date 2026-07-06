@@ -37,7 +37,7 @@ addr() { arm-none-eabi-nm "$1" | awk -v s="$2" '$3==s{print "0x"$1}'; }
 ELF="$WORK/overrun.elf"
 echo "== build (${BUILD:-c} backend) =="
 if [[ "${BUILD:-c}" == "llvm" ]]; then
-  (cd "$REPO" && cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/overrun")
+  (cd "$REPO" && cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/overrun")
   llc "$WORK/overrun.ll" -filetype=obj -o "$WORK/overrun.o" || { echo "FAIL: llc"; exit 1; }
   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$WORK/overrun.ld" "$WORK/overrun.o" -o "$ELF" || { echo "FAIL: link"; exit 1; }
 else

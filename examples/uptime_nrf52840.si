@@ -1,8 +1,8 @@
 // TIMER2-driven `now()` uptime on the nRF52840-DK — isolates the metal time base
 // (audit P5-1/P6-6, DESIGN §6.3/§4.5).  No GPIO, no bus: just `now()`.
 //
-//   silicac --sim                                   examples/uptime_nrf52840.si
-//   silicac --target metal-nrf52840 --emit-llvm     examples/uptime_nrf52840.si -o uptime
+//   sic --sim                                   examples/uptime_nrf52840.si
+//   sic --target metal-nrf52840 --emit-llvm     examples/uptime_nrf52840.si -o uptime
 //   ./harness/now_uptime.sh                          # metal `now()` ≈ elapsed time
 //
 // Since P6-6 both backends program TIMER2 (1 MHz/1 µs free-running) as the system

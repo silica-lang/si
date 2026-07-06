@@ -6,7 +6,7 @@
 // `fault <code>` handles one declared failure — and the resolver enforces that
 // **every** declared code (plus `ok`) is covered (or a `_` arm is present).
 //
-//   silicac --sim examples/fault_match.si
+//   sic --sim examples/fault_match.si
 //   ./harness/fault_match.sh                 # sim + metal (Renode) parity
 //
 // The same SIR drives both: the sim maps an injected `bus_fault <code>` to the

@@ -1,7 +1,7 @@
 // Per-reaction `priority <n>` (§5.1, audit 2026-07-04 E2) — an explicit
 // urgency override of the trigger-class defaults (timers 1, device events 2).
 // The control loop below outranks the housekeeping tick AND the button; the
-// NVIC plan (printed as `silicac: sched:` lines at compile) reflects it.
+// NVIC plan (printed as `sic: sched:` lines at compile) reflects it.
 //
 // Caveat (documented in DESIGN §5.1): all `every` reactions share the TIMER1
 // IRQ line, which takes the MOST urgent contender's priority — masking
@@ -9,7 +9,7 @@
 // timer body can delay a mid-priority event by its own length.  The
 // per-priority timer split is the E2 follow-up.
 //
-//   silicac --sim examples/priorities_nrf52840.si
+//   sic --sim examples/priorities_nrf52840.si
 
 use std.gpio
 

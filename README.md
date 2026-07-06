@@ -35,8 +35,8 @@ also published in the [llms.txt](https://llmstxt.org/) format for AI agents:
 | Path | What it is |
 | --- | --- |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The design document / spec. The source of truth. |
-| [`crates/silicac`](crates/silicac) | `silicac`, the Rust compiler (lexer → parser → resolver → SIR → consumers). |
-| [`crates/silicac/std`](crates/silicac/std) | The standard library: peripheral `device`s authored in `.si` (e.g. `gpio`, `timer`). |
+| [`crates/sic`](crates/sic) | `sic`, the Rust compiler (lexer → parser → resolver → SIR → consumers). |
+| [`crates/sic/std`](crates/sic/std) | The standard library: peripheral `device`s authored in `.si` (e.g. `gpio`, `timer`). |
 | [`examples`](examples) | Example `.si` programs (host, sim, and nRF52840 metal). |
 | [`harness`](harness) | The Renode gate suite — each script asserts a feature matches `sim ≡ metal` against Renode's real nRF52840 peripheral models, for **both** the C and the LLVM backend (`BUILD=llvm`). See [`harness/README.md`](harness/README.md). |
 
@@ -113,10 +113,10 @@ shipped), and float comparisons / int↔float conversion / `f64` on the single-p
 Requires a Rust toolchain (`cargo`).
 
 ```sh
-# Install `silicac` (and the dts_import/svd_import companion tools) onto your PATH...
-cargo install --path crates/silicac --locked
+# Install `sic` (and the dts_import/svd_import companion tools) onto your PATH...
+cargo install --path crates/sic --locked
 
-# ...or just build the compiler and use `cargo run --` in place of `silicac`
+# ...or just build the compiler and use `cargo run --` in place of `sic`
 cargo build
 
 # Run the blink + button program in the deterministic simulator
@@ -140,13 +140,13 @@ RENODE=/path/to/renode ./harness/metal_vs_sim.sh
 RENODE=/path/to/renode BUILD=llvm ./harness/metal_vs_sim.sh
 ```
 
-`silicac` usage:
+`sic` usage:
 
 ```
-silicac <input.si> [-o <output>] [--emit-c] [--emit-llvm] [--sim] [--target host|metal-nrf52840] [--cc <compiler>] [--opt <level>] [--std <dir>]
+sic <input.si> [-o <output>] [--emit-c] [--emit-llvm] [--sim] [--target host|metal-nrf52840] [--cc <compiler>] [--opt <level>] [--std <dir>]
 ```
 
-The standard-library devices are loaded from `crates/silicac/std` by default; override with
+The standard-library devices are loaded from `crates/sic/std` by default; override with
 `--std <dir>`.
 
 ### Example

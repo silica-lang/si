@@ -28,7 +28,7 @@ addr() { arm-none-eabi-nm "$1" | awk -v s="$2" '$3==s{print "0x"$1}'; }
 ELF="$WORK/chip.elf"
 echo "== build (${BUILD:-c} backend) =="
 if [[ "${BUILD:-c}" == "llvm" ]]; then
-  (cd "$REPO" && cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/chip")
+  (cd "$REPO" && cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/chip")
   llc "$WORK/chip.ll" -filetype=obj -o "$WORK/chip.o" || { echo "FAIL: llc"; exit 1; }
   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$WORK/chip.ld" "$WORK/chip.o" -o "$ELF" || { echo "FAIL: link"; exit 1; }
 else

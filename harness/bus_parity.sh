@@ -38,7 +38,7 @@ if [[ "${BUILD:-c}" == "llvm" ]]; then
   if [[ -d /opt/homebrew/opt/llvm/bin ]]; then PATH="/opt/homebrew/opt/llvm/bin:$PATH"; fi
   if [[ -d "$HOME/arm-gnu-toolchain-15.2/Payload/bin" ]]; then PATH="$HOME/arm-gnu-toolchain-15.2/Payload/bin:$PATH"; fi
   for t in llc arm-none-eabi-gcc; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP: '$t' not found (need LLVM + ARM toolchain for BUILD=llvm)"; exit 0; }; done
-  (cd "$REPO" && cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$ELFDIR/m")
+  (cd "$REPO" && cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$ELFDIR/m")
   llc "$ELFDIR/m.ll" -filetype=obj -o "$ELFDIR/m.o" || { echo "FAIL: llc"; exit 1; }
   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$ELFDIR/m.ld" "$ELFDIR/m.o" -o "$ELF" \
     || { echo "FAIL: link"; exit 1; }

@@ -23,7 +23,7 @@ command -v "$RENODE" >/dev/null 2>&1 || [[ -x "$RENODE" ]] || { echo "SKIP: reno
 
 cd "$REPO"
 echo "== reference: host simulator (true suspend — setter runs during the await) =="
-SIM="$(cargo run -q --bin silicac -- --sim "$EX")"
+SIM="$(cargo run -q --bin sic -- --sim "$EX")"
 SIM_DONE="$(echo "$SIM" | sed -n 's/.*cell done = \([0-9][0-9]*\).*/\1/p' | tail -1)"
 echo "sim final done = ${SIM_DONE:-0}"
 [[ -n "$SIM_DONE" && "$SIM_DONE" -gt 0 ]] || { echo "FAIL: sim did not resume the await (done=0)"; exit 1; }
@@ -31,7 +31,7 @@ echo "sim final done = ${SIM_DONE:-0}"
 echo "== build metal firmware (${BUILD:-c} backend) =="
 if [[ "${BUILD:-c}" == "llvm" ]]; then
   for t in llc arm-none-eabi-gcc; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP: '$t' not found (need LLVM + ARM toolchain for BUILD=llvm)"; exit 0; }; done
-  cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/awi" 2>"$WORK/emit.log" || { echo "FAIL: --emit-llvm"; cat "$WORK/emit.log"; exit 1; }
+  cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/awi" 2>"$WORK/emit.log" || { echo "FAIL: --emit-llvm"; cat "$WORK/emit.log"; exit 1; }
   grep -q '@__rf_0_await' "$WORK/awi.ll" || { echo "FAIL: no await suspend state in IR"; exit 1; }
   llc "$WORK/awi.ll" -filetype=obj -o "$WORK/awi.o" 2>"$WORK/llc.log" || { echo "FAIL: llc"; cat "$WORK/llc.log"; exit 1; }
   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$WORK/awi.ld" "$WORK/awi.o" -o "$ELF" 2>"$WORK/link.log" || { echo "FAIL: link"; cat "$WORK/link.log"; exit 1; }

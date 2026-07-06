@@ -3,8 +3,8 @@
 // (a yielding transaction) and returns a compensated temperature in °C using
 // `fixed<16,16>` math — the datasheet's fractional step, no longer elided.
 //
-//   silicac --sim                    examples/sensor_temp_c.si
-//   silicac --target metal-nrf52840  examples/sensor_temp_c.si -o temp.elf
+//   sic --sim                    examples/sensor_temp_c.si
+//   sic --target metal-nrf52840  examples/sensor_temp_c.si -o temp.elf
 //
 // The sim bus mock returns raw 0x5AB0 (23216); compensation (23216-21216)/80 =
 // 25.0 °C, so `centi` reads 2500 (25.00 °C) — the fraction survives the divide.

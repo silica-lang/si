@@ -41,7 +41,7 @@ addr() { arm-none-eabi-nm "$1" | awk -v s="$2" '$3==s{print "0x"$1}'; }
 build() { # $1 = src, $2 = out elf
   if [[ "${BUILD:-c}" == "llvm" ]]; then
     local stem="$WORK/$(basename "$1" .si)"
-    (cd "$REPO" && cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$1" -o "$stem")
+    (cd "$REPO" && cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$1" -o "$stem")
     llc "$stem.ll" -filetype=obj -o "$stem.o" || { echo "FAIL: llc"; exit 1; }
     arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$stem.ld" "$stem.o" -o "$2" || { echo "FAIL: link"; exit 1; }
   else

@@ -8,13 +8,13 @@
 // priority level.  Building this for `--target metal-nrf52840` prints a budget
 // line whose stack term is *computed from this program*, not a fixed reserve:
 //
-//   silicac --target metal-nrf52840 examples/stack_budget.si -o /dev/null
-//   → silicac: RAM budget <N> B used (<S> statics + <stack> stack) of 262144 B
+//   sic --target metal-nrf52840 examples/stack_budget.si -o /dev/null
+//   → sic: RAM budget <N> B used (<S> statics + <stack> stack) of 262144 B
 //
 // Two reaction priority levels here (the boot one-shot and the periodic timer)
 // nest, so the stack term reflects both.
 //
-//   silicac --sim examples/stack_budget.si
+//   sic --sim examples/stack_budget.si
 
 board demo {
   soc s {

@@ -2,8 +2,8 @@
 // of one register in ONE store instead of a separate read-modify-write per
 // field — the spec's `CR1{ enable = 1, rxneie = 1 }` shape.
 //
-//   silicac --sim                    examples/reg_multifield.si
-//   silicac --target metal-nrf52840  examples/reg_multifield.si -o uart.elf
+//   sic --sim                    examples/reg_multifield.si
+//   sic --target metal-nrf52840  examples/reg_multifield.si -o uart.elf
 //
 // On metal the three fields lower to a single masked read-modify-write over the
 // union mask (one store), not three; in the sim the net register state matches.

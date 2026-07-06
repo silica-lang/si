@@ -5,7 +5,7 @@
 // suspending sibling is `await`.  If the bound elapses it raises the fault,
 // which flows to the reaction's Layer-2 disposition (here `skip`).
 //
-//   silicac --sim examples/poll_usart.si
+//   sic --sim examples/poll_usart.si
 
 device usart {
   regs {

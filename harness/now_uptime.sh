@@ -23,17 +23,17 @@ command -v "$RENODE" >/dev/null 2>&1 || [[ -x "$RENODE" ]] || { echo "SKIP: reno
 
 echo "== reference: host simulator final stamp =="
 cd "$REPO"
-SIM="$(cargo run -q --bin silicac -- --sim "$EX")"
+SIM="$(cargo run -q --bin sic -- --sim "$EX")"
 SIM_STAMP="$(echo "$SIM" | sed -n 's/.*cell stamp = \([0-9][0-9]*\).*/\1/p' | tail -1)"
 echo "sim final stamp (ns): ${SIM_STAMP:-<none>}"
 if [[ -z "$SIM_STAMP" ]]; then echo "FAIL: sim produced no stamp"; exit 1; fi
 
 echo "== build uptime (${BUILD:-llvm} backend) =="
 if [[ "${BUILD:-llvm}" == "c" ]]; then
-  cargo run -q --bin silicac -- --target metal-nrf52840 "$EX" -o "$WORK/up.elf" 2>"$WORK/emit.log" \
+  cargo run -q --bin sic -- --target metal-nrf52840 "$EX" -o "$WORK/up.elf" 2>"$WORK/emit.log" \
     || { echo "FAIL: C metal build errored"; cat "$WORK/emit.log"; exit 1; }
 else
-  cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/up" 2>"$WORK/emit.log" \
+  cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/up" 2>"$WORK/emit.log" \
     || { echo "FAIL: --emit-llvm errored"; cat "$WORK/emit.log"; exit 1; }
   grep -q 'define void @TIMER2_IRQHandler()' "$WORK/up.ll" || { echo "FAIL: no TIMER2 tick handler in IR"; exit 1; }
   grep -q 'define void @SysTick_Handler()' "$WORK/up.ll" && { echo "FAIL: SysTick not retired (P6-6)"; exit 1; }

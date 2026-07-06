@@ -1,8 +1,8 @@
 // `poll <cond> within <d> else fault <code>` on the nRF52840-DK — isolates the
 // metal LLVM bounded busy-wait + fault disposition (audit P5-3, §3.2).
 //
-//   silicac --sim                                   examples/poll_nrf52840.si
-//   silicac --target metal-nrf52840 --emit-llvm     examples/poll_nrf52840.si -o poll
+//   sic --sim                                   examples/poll_nrf52840.si
+//   sic --target metal-nrf52840 --emit-llvm     examples/poll_nrf52840.si -o poll
 //   ./harness/poll_await.sh                          # success vs timeout on Renode
 //
 // `ready` is preset true here, so the poll is satisfied immediately and `done`

@@ -3,8 +3,8 @@
 // the suspension and sets the awaited condition.  (The bus analogue is
 // bus_parity.sh.)
 //
-//   silicac --sim                                   examples/await_interleave_nrf52840.si
-//   silicac --target metal-nrf52840 --emit-llvm     examples/await_interleave_nrf52840.si -o awi
+//   sic --sim                                   examples/await_interleave_nrf52840.si
+//   sic --target metal-nrf52840 --emit-llvm     examples/await_interleave_nrf52840.si -o awi
 //   ./harness/await_interleave.sh                    # sim ≡ metal(LLVM) on Renode
 //
 // The worker fires at 100ms and awaits `ready` — which starts 0.  Only the setter

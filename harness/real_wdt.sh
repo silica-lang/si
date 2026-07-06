@@ -31,7 +31,7 @@ command -v arm-none-eabi-nm >/dev/null 2>&1 || { echo "SKIP: arm-none-eabi-nm no
 ELF="$WORK/wdt.elf"
 echo "== build (${BUILD:-c} backend) =="
 if [[ "${BUILD:-c}" == "llvm" ]]; then
-  (cd "$REPO" && cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/wdt")
+  (cd "$REPO" && cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/wdt")
   llc "$WORK/wdt.ll" -filetype=obj -o "$WORK/wdt.o" || { echo "FAIL: llc"; exit 1; }
   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$WORK/wdt.ld" "$WORK/wdt.o" -o "$ELF" || { echo "FAIL: link"; exit 1; }
 else

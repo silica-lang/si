@@ -10,7 +10,7 @@
 // Here a wide accumulator is deliberately narrowed to a byte before it is stored
 // in a u8 cell — the truncation is spelled out, not implied.
 //
-//   silicac --sim examples/casts.si
+//   sic --sim examples/casts.si
 
 board demo {
   soc s {

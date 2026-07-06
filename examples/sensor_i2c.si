@@ -4,9 +4,9 @@
 // work, faults propagate via `?`, and a `retry` disposition recovers from a
 // transient NAK.
 //
-//   silicac --sim examples/sensor_i2c.si
+//   sic --sim examples/sensor_i2c.si
 //
-// (i2c / i2c_controller / bme280 are std-lib devices loaded from crates/silicac/std.)
+// (i2c / i2c_controller / bme280 are std-lib devices loaded from crates/sic/std.)
 
 board sensor_board {
   soc s {

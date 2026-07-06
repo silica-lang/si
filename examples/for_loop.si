@@ -4,7 +4,7 @@
 // suspend.  With B1's `if`, real driver bodies (CRC over a buffer, init
 // sequences) become writable.
 //
-//   silicac --sim examples/for_loop.si
+//   sic --sim examples/for_loop.si
 
 board demo {
   soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }

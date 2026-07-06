@@ -8,7 +8,7 @@
 // Here a fast producer fills the ring and a slower consumer drains it, so the
 // 4-slot ring saturates and the oldest samples are dropped — visibly bounded.
 //
-//   silicac --sim examples/ring.si
+//   sic --sim examples/ring.si
 
 board demo {
   soc s {

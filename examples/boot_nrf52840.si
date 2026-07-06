@@ -6,7 +6,7 @@
 // cell write in RAM, then idle.  Verified by booting in Renode and reading the
 // cell back from RAM.
 //
-//   silicac --target metal-nrf52840 examples/boot_nrf52840.si -o boot.elf
+//   sic --target metal-nrf52840 examples/boot_nrf52840.si -o boot.elf
 
 board nrf52840_dk {
   soc nrf52840 {

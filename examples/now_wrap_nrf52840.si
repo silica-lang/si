@@ -8,7 +8,7 @@
 // The A7 seqlock + pending-wrap inference closes both tears; this program
 // watches for any backwards step.
 //
-//   silicac --sim examples/now_wrap_nrf52840.si
+//   sic --sim examples/now_wrap_nrf52840.si
 //   RENODE=… ./harness/now_wrap.sh              # seeds the counter near wrap
 //   RENODE=… BUILD=llvm ./harness/now_wrap.sh
 

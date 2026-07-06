@@ -6,7 +6,7 @@
 // update — here `lo`/`hi` are always advanced together.  An `atomic` block may
 // not contain a yielding op (a held ceiling cannot survive a suspension).
 //
-//   silicac --sim examples/atomic.si
+//   sic --sim examples/atomic.si
 
 board demo {
   soc s {

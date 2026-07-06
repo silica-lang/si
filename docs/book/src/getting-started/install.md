@@ -1,15 +1,15 @@
 # Installation & Build
 
-Silica's compiler, `silicac`, is written in Rust. To build it you need a **Rust toolchain**
+Silica's compiler, `sic`, is written in Rust. To build it you need a **Rust toolchain**
 (`cargo`).
 
 ## Install the CLI
 
-From a checkout of the repository, install `silicac` onto your `PATH` (`~/.cargo/bin`):
+From a checkout of the repository, install `sic` onto your `PATH` (`~/.cargo/bin`):
 
 ```sh
 git clone https://github.com/silica-lang/si && cd si
-cargo install --path crates/silicac --locked
+cargo install --path crates/sic --locked
 ```
 
 This also installs the companion importer tools, `dts_import` and `svd_import` (see
@@ -17,10 +17,10 @@ This also installs the companion importer tools, `dts_import` and `svd_import` (
 
 Two things to know about the installed binary:
 
-- **The rest of this book writes bare `silicac …` commands.** If you'd rather not
+- **The rest of this book writes bare `sic …` commands.** If you'd rather not
   install, every one of them works as `cargo run -- …` from the repository root instead.
 - The default [standard-library](#standard-library-devices) location is resolved at
-  *build* time to the checkout you installed from (`crates/silicac/std`). If you move or
+  *build* time to the checkout you installed from (`crates/sic/std`). If you move or
   delete that checkout, point the installed binary at a std directory explicitly with
   `--std <dir>`.
 
@@ -57,10 +57,10 @@ The metal-target and harness commands need a small cross toolchain (`arm-none-ea
 `llc`, Renode) — [The Metal Toolchain](toolchain.md) walks through installing and
 verifying all of it on macOS and Linux.
 
-## The `silicac` CLI
+## The `sic` CLI
 
 ```
-silicac <input.si> [-o <output>] [--emit-c] [--emit-llvm] [--sim] [--target host|metal-nrf52840] [--cc <compiler>] [--opt <level>] [--std <dir>]
+sic <input.si> [-o <output>] [--emit-c] [--emit-llvm] [--sim] [--target host|metal-nrf52840] [--cc <compiler>] [--opt <level>] [--std <dir>]
 ```
 
 - `-o <output>` — output path for the compiled binary or image.
@@ -77,6 +77,6 @@ silicac <input.si> [-o <output>] [--emit-c] [--emit-llvm] [--sim] [--target host
 ## Standard-library devices
 
 The standard-library devices (for example `gpio`, `timer`) are authored in `.si` and loaded
-from `crates/silicac/std` by default. Override the location with `--std <dir>`.
+from `crates/sic/std` by default. Override the location with `--std <dir>`.
 
 Once you have a build, head to [Your First Program](first-program.md).

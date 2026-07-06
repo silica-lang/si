@@ -71,7 +71,7 @@ every 100ms { housekeeping = housekeeping + 1 } // default priority 1
 
 Priorities flow through the simulator's ordering, the auto-computed critical
 ceilings, and the NVIC plan on metal. Every metal compile prints a
-`silicac: sched:` report — each reaction's trigger, priority, and deadline
+`sic: sched:` report — each reaction's trigger, priority, and deadline
 plus the derived IRQ plan — the groundwork for response-time analysis.
 (Caveat: all `every` reactions share one timer interrupt line, which takes
 the most urgent contender's priority; a long low-priority timer body can

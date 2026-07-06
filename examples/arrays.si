@@ -2,7 +2,7 @@
 // bounds-guarded array.  With B2's `for` and B4's `fn`, table-driven driver
 // code (moving averages, lookup tables, sample windows) is now writable.
 //
-//   silicac --sim examples/arrays.si
+//   sic --sim examples/arrays.si
 
 board demo {
   soc s { memory { flash : region at 0x0 size 1024K   ram : region at 0x2000_0000 size 256K } clocks { sysclk : clock_source = 64MHz } }

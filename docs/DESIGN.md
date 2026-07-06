@@ -3,7 +3,7 @@
 > An experimental, embedded-native and agentic-native programming language.
 > **Name:** Silica (after the silicon substrate). **File extension:** `.si`.
 > Status: this document describes the intent and structure of a **working implementation**. The
-> `silicac` compiler in this repository realizes the reactive core, composed devices on buses, and
+> `sic` compiler in this repository realizes the reactive core, composed devices on buses, and
 > the full numeric/fault/typestate surface, running in a deterministic simulator and on real
 > hardware (nRF52840) through **two independent backends** (C and LLVM) held to `sim ≡ metal` parity
 > in Renode. Inline `> Status:` notes throughout record what is built versus what is deliberately
@@ -1168,7 +1168,7 @@ compiler knows the full static set of reactions and the cells each touches.
 
 > **Status (audit E2, implemented):** per-reaction `priority <n>` (0..=5) overrides the
 > trigger-class defaults (timers 1, device events 2) and flows through the sim scheduler and
-> the shared NVIC plan; a compile-time `silicac: sched:` report lists every reaction's
+> the shared NVIC plan; a compile-time `sic: sched:` report lists every reaction's
 > trigger/priority/deadline plus the derived IRQ plan — the response-time-analysis groundwork
 > (measured per-segment WCET plugs in next).  **Caveat:** all `every` reactions share the
 > TIMER1 line, which takes the MOST urgent contender's priority — masking correctness holds
@@ -1294,7 +1294,7 @@ on parts that have one — not a runtime mystery.
 > (`§5.3/SIL-005`), which also keeps the inliner — and the bound — finite. **Measured bound (audit
 > #35, P0-1a).** Metal builds now also compile with `-fcallgraph-info=su,da` (`.ci`) / `-fstack-usage`
 > (`.su`) and `backend::stackinfo` folds the toolchain's *own* per-function frames over the
-> recursion-banned (acyclic) call graph — `silicac` prints this `measured worst-case stack … B`
+> recursion-banned (acyclic) call graph — `sic` prints this `measured worst-case stack … B`
 > beside the SIR estimate (e.g. blink: estimate 992 B vs measured 704 B). The `.ci` walk is the
 > sound source; `.su` is a conservative fallback. **Enforced bound (audit #35, P0-1b).** On metal the
 > *measured* number is the authoritative budget: after compile, `backend::stackinfo::enforce` folds it
@@ -1321,7 +1321,7 @@ on parts that have one — not a runtime mystery.
 
 > **Status (implemented — flash / code-size budget, audit #35 P1-3).** Symmetric to RAM, metal builds
 > now report **flash** usage for cost visibility: after link, `arm-none-eabi-size` (derived from the
-> `cc` prefix) sizes the ELF and `silicac` prints `flash budget <.text+.rodata + .data> of <flash
+> `cc` prefix) sizes the ELF and `sic` prints `flash budget <.text+.rodata + .data> of <flash
 > region> B` (e.g. blink 520 B of 1 MiB). `backend::c::{flash_region_size, parse_size, enforce_flash}`
 > compute it; the linker's region check is the first-line enforcer of the hard limit (a too-small
 > flash fails the link), with `enforce_flash` as the clean-message backstop (delete-the-ELF contract).
@@ -1564,7 +1564,7 @@ IR, validating §6.2's guard. Nothing in the language design above assumes C sem
 checked in §10's foreclosure audit (LLVM, FFI, multicore all remain reachable).
 
 > **Status (implemented — full metal parity with the C backend).** `backend/llvm.rs`
-> (`LlvmBackend`) lowers SIR to **textual LLVM IR**, reachable via `silicac --emit-llvm` (orthogonal
+> (`LlvmBackend`) lowers SIR to **textual LLVM IR**, reachable via `sic --emit-llvm` (orthogonal
 > to `--target`). It is structurally independent of the C path — it shares no code with the C
 > printer — so it is the standing proof that SIR is target-neutral and that the §6.2 guard is real
 > rather than cosmetic. Two C-isms are absent by construction: the overflow trap (§4.3/SIL-004)
@@ -1800,7 +1800,7 @@ demonstrates one pattern cleanly, because the agent will learn the language *fro
 > `tests/escape_hatch.rs` gates the std lib at ≤ 3 so a regression toward "escape-hatch everywhere"
 > fails CI — a concrete, deterministic proxy for the agentic-native goal. **Agentic-eval harness
 > (audit #35 P7-7a, risk #5).** The static corpus metric is now wrapped in a task runner: `eval::`
-> loads an **author/edit/debug** task set from `crates/silicac/evals/` (each task a `prompt.md` +
+> loads an **author/edit/debug** task set from `crates/sic/evals/` (each task a `prompt.md` +
 > reference `solution.si`, plus a `before.si` for edit/debug) and `evaluate()` scores a *candidate*
 > solution — does it compile (lex→parse→resolve), how many escape hatches does it use, and (for a
 > debug task) was the `before` genuinely broken?  The `agentic_eval` bin + `tests/agentic_eval.rs` run
@@ -1857,7 +1857,7 @@ over Zephyr. Drivers are designed from **datasheets** — the real `regs`/`ops` 
 dovetails with a future datasheet-extraction pipeline. The line is sharp: *DTS is data we ingest;
 the driver framework is a model we reject.*
 
-> **Status (audit E5 — the SVD companion).** An `svd_import` binary (`silicac::svd`) reads a
+> **Status (audit E5 — the SVD companion).** An `svd_import` binary (`sic::svd`) reads a
 > CMSIS-SVD subset (peripherals → registers → fields, `bitOffset`/`bitWidth` and `bitRange`
 > forms) and emits Silica `device` declarations with `regs` blocks — topology comes from DTS,
 > register maps from SVD.  The emitted text must PARSE as Silica (round-trip-tested); anything
@@ -1866,7 +1866,7 @@ the driver framework is a model we reject.*
 > (side effects, `w1c`) are not in SVD's subset and must be curated by hand — stated in the
 > generated header.
 >
-> **Status (MVP — audit #35 P7-8a/b).** A `dts_import` binary (`silicac::dts`) parses a **flat** `.dts`
+> **Status (MVP — audit #35 P7-8a/b).** A `dts_import` binary (`sic::dts`) parses a **flat** `.dts`
 > subset and emits a `board`/`soc` skeleton. **Ingested:** the `model` → board name; the `soc` node's
 > `compatible` part → soc name; `memory` nodes' `reg` → memory regions; a `clock-frequency` → the
 > `clocks` block; `leds`/`buttons`/`keys` groups' `gpios = <&ctrl pin flags>` → typed pin bindings
@@ -1875,7 +1875,7 @@ the driver framework is a model we reject.*
 > `compatible`→type mapping is **data-driven from the std-lib `device` names** (never a hardcoded
 > table — the compiler core stays free of peripheral names, §2); an unmatched `compatible` becomes a
 > **commented stub *and* a diagnostic** (§8/D10 — no silent drops). The committed
-> `crates/silicac/dts_examples/nrf52840dk.dts` **round-trips the real `nrf52840_dk` board**
+> `crates/sic/dts_examples/nrf52840dk.dts` **round-trips the real `nrf52840_dk` board**
 > (`examples/blink_button_nrf52840.si`): soc + memory + 64 MHz clock + the `gpio0` instance + both LED
 > and button pin bindings, all reconstructed from the DTS. **Remaining:** the `cpp` ingestion phase,
 > `interrupts`/`interrupt-parent` chains, `pinctrl` pad-mux, and typed validation of the emitted board.
@@ -2072,8 +2072,8 @@ Honest failure modes, roughly in order of how much they would hurt:
    actually authors/edits/debugs non-trivial Silica and we measure it. *Mitigation:* treat the std
    lib as the idiom corpus (§7.4) and the overlay API as the edit surface (§7.3) from Phase 2, and
    run real agentic loops against them as an evaluation, not a vibe. **Status (audit #35 P7-7a/b):**
-   the agentic-eval harness (`silicac::eval`, §7.4) is built and *run on real agent output* — an
-   author/edit/debug task set scored by the runner. The committed report (`crates/silicac/evals/
+   the agentic-eval harness (`sic::eval`, §7.4) is built and *run on real agent output* — an
+   author/edit/debug task set scored by the runner. The committed report (`crates/sic/evals/
    REPORT.md`, regenerable via `cargo run --bin agentic_eval -- --report`) records the result: **4/4**
    agent submissions compile, **`.raw` frequency 0**, and total escape-hatch use is **1** (the single
    truncating `as` cast the debug task legitimately calls for) — i.e. the agent stays at the language's

@@ -11,7 +11,7 @@
 // semantics it wants.  Switching `wrapped`/`saturated` to a plain `+` (or
 // letting `safe32` exceed 2^32) would drive the system to its safe state.
 //
-//   silicac --sim examples/overflow.si
+//   sic --sim examples/overflow.si
 
 board demo {
   soc s {

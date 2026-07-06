@@ -10,7 +10,7 @@
 // During the bus suspension `hits` reaches 1 while `samples` is still 0; only an
 // IRQ-driven suspend/resume (not a busy-poll) can produce that ordering.
 //
-//   silicac --sim examples/bus_interleave_nrf52840.si           # host trace
+//   sic --sim examples/bus_interleave_nrf52840.si           # host trace
 //   RENODE=… ./harness/bus_parity.sh                            # on-metal parity
 
 board demo {

@@ -1,6 +1,6 @@
 // Silica blink simulation — Phase 0
 // Demonstrates the `every` periodic reaction on the host.
-// Compile: silicac blink.si -o blink
+// Compile: sic blink.si -o blink
 // Run:     ./blink    (Ctrl-C to stop)
 
 program blink {

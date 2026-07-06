@@ -36,7 +36,7 @@ addr() { arm-none-eabi-nm "$1" | awk -v s="$2" '$3==s{print "0x"$1}'; }
 ELF="$WORK/nw.elf"
 echo "== build (${BUILD:-c} backend) =="
 if [[ "${BUILD:-c}" == "llvm" ]]; then
-  (cd "$REPO" && cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/nw")
+  (cd "$REPO" && cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/nw")
   llc "$WORK/nw.ll" -filetype=obj -o "$WORK/nw.o" || { echo "FAIL: llc"; exit 1; }
   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$WORK/nw.ld" "$WORK/nw.o" -o "$ELF" || { echo "FAIL: link"; exit 1; }
 else

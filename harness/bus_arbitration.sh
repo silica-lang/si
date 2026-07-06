@@ -23,7 +23,7 @@ command -v "$RENODE" >/dev/null 2>&1 || [[ -x "$RENODE" ]] || { echo "SKIP: reno
 
 cd "$REPO"
 echo "== reference: host simulator (both reads complete, button granted on free) =="
-SIM="$(cargo run -q --bin silicac -- --sim "$EX")"
+SIM="$(cargo run -q --bin sic -- --sim "$EX")"
 echo "$SIM" | sed -n 's/.*\(BLOCKED.*\|GRANTED.*\|cell sa = .*\|cell sb = .*\)/  sim| \1/p' | head
 S_SA="$(echo "$SIM" | sed -n 's/.*cell sa = \([0-9]*\).*/\1/p' | tail -1)"
 S_SB="$(echo "$SIM" | sed -n 's/.*cell sb = \([0-9]*\).*/\1/p' | tail -1)"
@@ -32,7 +32,7 @@ S_SB="$(echo "$SIM" | sed -n 's/.*cell sb = \([0-9]*\).*/\1/p' | tail -1)"
 echo "== build metal firmware (${BUILD:-c} backend) =="
 if [[ "${BUILD:-c}" == "llvm" ]]; then
   for t in llc arm-none-eabi-gcc; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP: '$t' not found"; exit 0; }; done
-  cargo run -q --bin silicac -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/bc" 2>"$WORK/emit.log" || { echo "FAIL: --emit-llvm"; cat "$WORK/emit.log"; exit 1; }
+  cargo run -q --bin sic -- --target metal-nrf52840 --emit-llvm "$EX" -o "$WORK/bc" 2>"$WORK/emit.log" || { echo "FAIL: --emit-llvm"; cat "$WORK/emit.log"; exit 1; }
   llc "$WORK/bc.ll" -filetype=obj -o "$WORK/bc.o" 2>"$WORK/llc.log" || { echo "FAIL: llc"; cat "$WORK/llc.log"; exit 1; }
   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -nostdlib -nostartfiles -T "$WORK/bc.ld" "$WORK/bc.o" -o "$ELF" 2>"$WORK/link.log" || { echo "FAIL: link"; cat "$WORK/link.log"; exit 1; }
 else

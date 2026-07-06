@@ -5,9 +5,9 @@
 // from a transient timeout.  This is `sensor_i2c.si` retargeted to `spi`,
 // demonstrating the bus machinery is generic across interfaces.
 //
-//   silicac --sim examples/sensor_spi.si
+//   sic --sim examples/sensor_spi.si
 //
-// (spi / spi_controller are std-lib devices loaded from crates/silicac/std.)
+// (spi / spi_controller are std-lib devices loaded from crates/sic/std.)
 
 // A composed SPI sensor — no `regs` of its own; its op is a transaction over the
 // `spi` bus it needs (cs = 0, remote temperature register 0xFA).
