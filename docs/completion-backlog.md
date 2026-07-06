@@ -967,17 +967,20 @@ PASS under the standard env (see Toolchain block below).
       emits .ll/.ld only (never invokes llc; main.rs:238-254) — page documents the
       real llc+link steps, install.md's LLVM line corrected. NOTE: README has the
       same stale `--emit-llvm … -o blink.elf` line — fix in the DX-8/DX-9 README pass.
-- [ ] DX-3 `board nrf52840_dk` in std `[metal]`: new `crates/silicac/std/nrf52840_dk.si`
-      (body from the Renode-proven inline board in examples/blink_button_nrf52840.si,
-      enriched selectively from dts_examples/nrf52840dk.imported.si; provenance +
-      selective-loading caveat in header). New tests/std_board.rs (implicit load-all
-      resolves `use board nrf52840_dk`; explicit `use std.nrf52840_dk` works; pin the
-      selective-loading-omits-board failure mode). Convert ONLY
-      examples/blink_button_nrf52840.si to the std board (other metal examples keep
-      inline boards — deliberate, churn risk). New minimal examples/blink_std_nrf52840.si.
-      structure.md gets a "boards can ship in std" paragraph. Gate: metal gate with the
-      converted example; new example metal-compiles + sim-runs; test.yml smoke set green.
-      (deps: DX-0)
+- [x] DX-3 `board nrf52840_dk` in std `[metal]` — PR #157. DESIGN CHANGE from the
+      scoped mechanism: duplicate board = hard A12 error, so a load-all-visible std
+      board would break every inline-board example. Boards now ship under
+      `std/boards/` and are OPT-IN: `use std.nrf52840_dk` (selective path) loads the
+      board; load_std_selected scans boards/, records device names as definers, and
+      derives board→device-type edges (nrf_gpio pulled structurally, still no
+      peripheral names in the core); load-all skips boards/ on purpose. Board body =
+      proven blink_button board + DK LED2-4/Button2-4; fpu deliberately omitted
+      (image-identical with the proven board — float boards stay user-declared).
+      blink_button_nrf52840.si converted (only it); new examples/blink_std_nrf52840.si
+      (~12 lines, flash 804 B); structure.md "Boards ship in std too"; 5 tests in
+      tests/std_board.rs incl. the pinned opt-in/caveat behaviors. Gate: cargo test
+      71 binaries 0 fail; metal_vs_sim PASS C + llvm (1 0 1 0 1 0 1) exercising the
+      std board on metal; mdbook/gen-llms-full clean.
 - [ ] DX-4 De-fictionalize first-program + README: first-program.md leads with the real
       std board (sim first, forward-links); README snippet swaps nucleo_f401re →
       nrf52840_dk; examples/blink_button.si KEPT but header-labeled "fictional board,
@@ -1028,3 +1031,4 @@ _(append `item — PR #NN — date` here as items land)_
 DX-0 — PR #154 — 2026-07-05
 DX-1 — PR #155 — 2026-07-05
 DX-2 — PR #156 — 2026-07-05
+DX-3 — PR #157 — 2026-07-05
