@@ -20,7 +20,7 @@ way.
 - The vector table sits at address `0x0` — the linker script is generated from the
   board's `soc.memory` (flash at `0x0`, size 1 MB), not hand-written.
 - There is **no SoftDevice** and no BLE stack: flashing this image overwrites (or
-  requires erasing) any Nordic SoftDevice resident in flash. Use `--chip-erase` /
+  requires erasing) any Nordic SoftDevice resident in flash. Use `--chiperase` /
   a full erase, and expect radio functionality to be gone until you re-flash a
   SoftDevice-based firmware.
 - It is freestanding — no libc, no flash bootloader expectations, nothing to relocate.
@@ -64,7 +64,7 @@ probe-rs erase --chip nRF52840_xxAA --allow-erase-all
 J-Link software) takes the HEX file:
 
 ```sh
-nrfjprog --program blink.hex --chip-erase --verify -f NRF52 --reset
+nrfjprog --program blink.hex --chiperase --verify -f NRF52 --reset
 
 # If the chip was left access-port-protected (APPROTECT), unlock + erase first:
 nrfjprog --recover
