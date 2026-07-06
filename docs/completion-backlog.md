@@ -883,8 +883,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       forms); emitted text round-trip PARSE-tested; derivedFrom/width/access
       out-of-subset = diagnosed stubs (§8/D10). DTS=topology, SVD=register maps.
       +4 tests.
-- [ ] E6 Tickless-idle/low-power groundwork: drop the permanent 1 ms tick when nothing
-      is armed; document sleep-state roadmap.
+- [x] E6 Tickless idle — PR #149. Awaits/deadlines-only programs: the tick ISR
+      self-disarms when nothing armed; arming re-enables (CC re-aimed ahead, A2-
+      safe); refused when now()/watchdog need ticks (pinned). tickless.sh PASS
+      C+llvm (INTENSET=0 mid-gap, awaits resolve across re-arms); 5 regressions
+      re-PASS. FOUND: cast-wrapped now() escaped module_uses_now (latent) —
+      walker fixed. Sleep roadmap (RTC trade, System OFF) documented post-P8.
 - [ ] E7 DMA/buffer-ownership design note (D03): confront EasyDMA-style pointer
       registers on paper; implementation deferred to P9 unless C3 forces it.
 - [ ] FINAL Re-audit sweep: verify every finding in `docs/audit-2026-07-04.md` is fixed
