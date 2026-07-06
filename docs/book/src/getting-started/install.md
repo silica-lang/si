@@ -3,7 +3,31 @@
 Silica's compiler, `silicac`, is written in Rust. To build it you need a **Rust toolchain**
 (`cargo`).
 
+## Install the CLI
+
+From a checkout of the repository, install `silicac` onto your `PATH` (`~/.cargo/bin`):
+
+```sh
+git clone https://github.com/silica-lang/si && cd si
+cargo install --path crates/silicac --locked
+```
+
+This also installs the companion importer tools, `dts_import` and `svd_import` (see
+[Targets & Codegen](../tooling/targets.md) and the importer docs).
+
+Two things to know about the installed binary:
+
+- **The rest of this book writes bare `silicac …` commands.** If you'd rather not
+  install, every one of them works as `cargo run -- …` from the repository root instead.
+- The default [standard-library](#standard-library-devices) location is resolved at
+  *build* time to the checkout you installed from (`crates/silicac/std`). If you move or
+  delete that checkout, point the installed binary at a std directory explicitly with
+  `--std <dir>`.
+
 ## Build & run
+
+If you're hacking on the compiler itself, skip the install and drive everything through
+`cargo` directly:
 
 ```sh
 # Build the compiler
