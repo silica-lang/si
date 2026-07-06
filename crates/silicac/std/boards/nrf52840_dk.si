@@ -1,0 +1,43 @@
+// The nRF52840-DK (PCA10056) development kit — the std-shipped version of the
+// board most metal examples previously declared inline.
+//
+// Boards under std/boards/ are OPT-IN: they load only via an explicit
+//
+//   use std.nrf52840_dk
+//
+// import, which switches the program to selective std loading and pulls the
+// board's device types (nrf_gpio) structurally.  They are deliberately NOT part
+// of the implicit load-all std path, so a program that declares its own
+// `board nrf52840_dk` inline keeps compiling unchanged (a duplicate board name
+// is a compile error, audit A12).
+//
+// Provenance: the soc/gpio0/led_user/btn_user body is the Renode-proven inline
+// board from examples/blink_button_nrf52840.si (gated by harness/metal_vs_sim.sh).
+// The extra LED/button pins follow the Nordic nRF52840-DK (PCA10056) layout
+// (LED1-4 = P0.13-P0.16, Button1-4 = P0.11/P0.12/P0.24/P0.25, all active-low).
+// The soc deliberately omits `fpu` to stay image-identical with the proven
+// board; a `float` program needs a board whose soc declares `fpu` (§4.1).
+
+board nrf52840_dk {
+  soc nrf52840 {
+    memory {
+      flash : region at 0x0 size 1024K
+      ram   : region at 0x2000_0000 size 256K
+    }
+    clocks {
+      sysclk : clock_source = 64MHz
+    }
+  }
+
+  gpio0 : nrf_gpio at 0x5000_0000
+
+  // LED1/Button1 keep the canonical example names.
+  led_user : nrf_gpio.pin = gpio0.pin(13) as output            // LED1    (P0.13)
+  led2     : nrf_gpio.pin = gpio0.pin(14) as output            // LED2    (P0.14)
+  led3     : nrf_gpio.pin = gpio0.pin(15) as output            // LED3    (P0.15)
+  led4     : nrf_gpio.pin = gpio0.pin(16) as output            // LED4    (P0.16)
+  btn_user : nrf_gpio.pin = gpio0.pin(11) as input pulling up  // Button1 (P0.11)
+  btn2     : nrf_gpio.pin = gpio0.pin(12) as input pulling up  // Button2 (P0.12)
+  btn3     : nrf_gpio.pin = gpio0.pin(24) as input pulling up  // Button3 (P0.24)
+  btn4     : nrf_gpio.pin = gpio0.pin(25) as input pulling up  // Button4 (P0.25)
+}
