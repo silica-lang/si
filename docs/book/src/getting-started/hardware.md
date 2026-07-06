@@ -3,10 +3,19 @@
 > **How much of this is verified?** Everything *up to* the flashing step is verified
 > continuously: every feature gate in [`harness/`](https://github.com/silica-lang/si/tree/main/harness)
 > asserts `sim ≡ metal` against Renode's nRF52840 peripheral models in CI, for both
-> backends. The flashing steps below follow the vendors' documentation (Nordic, probe-rs)
-> but **have not yet been run on a physical board by this project**. If you run them,
-> [an issue report](https://github.com/silica-lang/si/issues) — success or failure — is
-> valuable.
+> backends. The **probe-rs path (Path A) has now been run on a physical nRF52840-DK**: on
+> 2026-07-06, `examples/blink_std_nrf52840.si` and `examples/blink_button_nrf52840.si` were
+> built with the C backend, flashed over the board's on-board J-Link, and confirmed on the
+> hardware — LED1 blinks at ~1 Hz and pressing Button1 toggles it, so the timer (TIMER1) and
+> the GPIOTE interrupt with its compiler-computed critical section both run on real silicon.
+> Two caveats keep this honest: (1) it is a **one-time manual bring-up, not continuous
+> hardware CI** — the ongoing `sim ≡ metal` guarantee is still Renode's; (2) it validates the
+> **GPIO/timer/GPIOTE paths only**. Peripherals whose std bodies do not yet match the real
+> nRF52840 register protocol — notably the watchdog and I²C/TWIM — are Renode-gated against
+> *mock* models and are **not** expected to work on a physical board yet. The Nordic
+> `nrfjprog` path (Path B) below is documented but not yet exercised on hardware. If you run
+> any of this on your own board, [an issue report](https://github.com/silica-lang/si/issues)
+> — success or failure — is valuable.
 
 Target hardware: the **nRF52840-DK** (PCA10056), which has an on-board SEGGER J-Link
 debug probe — plug the USB port marked *IMCU USB* into your machine and it enumerates as

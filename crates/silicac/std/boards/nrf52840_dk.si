@@ -12,7 +12,9 @@
 // is a compile error, audit A12).
 //
 // Provenance: the soc/gpio0/led_user/btn_user body is the Renode-proven inline
-// board from examples/blink_button_nrf52840.si (gated by harness/metal_vs_sim.sh).
+// board from examples/blink_button_nrf52840.si (gated by harness/metal_vs_sim.sh),
+// and was confirmed on a physical nRF52840-DK on 2026-07-06 — blink + button flashed
+// via probe-rs (LED1/P0.13 timer blink + Button1/P0.11 GPIOTE toggle on real silicon).
 // The extra LED/button pins follow the Nordic nRF52840-DK (PCA10056) layout
 // (LED1-4 = P0.13-P0.16, Button1-4 = P0.11/P0.12/P0.24/P0.25, all active-low).
 // The soc deliberately omits `fpu` to stay image-identical with the proven

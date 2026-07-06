@@ -9,8 +9,10 @@
 > simulator **and** on the nRF52840, through **two independent backends** (C
 > and LLVM) that are held to behavioral `sim ≡ metal` parity in Renode — per-feature gates
 > against real peripheral models (nRF52840 TWI, watchdog, GPIOTE, timers), run in CI nightly.
-> Hardware claims are Renode-verified; [flashing a physical DK](https://silica-lang.github.io/si/getting-started/hardware.html)
-> is documented but not yet hardware-verified.
+> The `sim ≡ metal` claims are Renode-verified in CI; separately, the
+> [physical-flashing path](https://silica-lang.github.io/si/getting-started/hardware.html)
+> was brought up on a real nRF52840-DK on 2026-07-06 — blink + button, via probe-rs (a
+> one-time manual bring-up of the GPIO/timer/GPIOTE paths, not continuous hardware CI).
 
 Silica is a programming language for microcontrollers. Its semantics are built from hardware
 concepts — devices, registers, interrupts, time, resources, and capabilities — rather than the
@@ -42,10 +44,10 @@ also published in the [llms.txt](https://llmstxt.org/) format for AI agents:
 
 The compiler runs the **reactive core, composed devices on buses, and the full
 numeric/fault/typestate surface** — every feature in a deterministic host simulator and on
-the nRF52840 (verified against Renode's real peripheral models in CI; [physical
-flashing](https://silica-lang.github.io/si/getting-started/hardware.html) is documented but
-not yet hardware-verified), from one source, with the metal image emitted by **either** of
-two independent backends.
+the nRF52840 (verified against Renode's real peripheral models in CI; the [physical-flashing
+path](https://silica-lang.github.io/si/getting-started/hardware.html) was confirmed on a real
+nRF52840-DK on 2026-07-06 — blink + button via probe-rs), from one source, with the metal
+image emitted by **either** of two independent backends.
 
 **The language**
 - `program` / `board` / `soc` / `device` (`regs`/`config`/`needs`/`ops`/`emits`), typed pin

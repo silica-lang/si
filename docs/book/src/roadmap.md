@@ -81,13 +81,21 @@ importer; tickless idle.
 A developer-experience audit (2026-07-05) found the docs/examples core strong but the
 edges thin; ten single-item PRs (#154–#163) closed the gaps: a `cargo install` on-ramp,
 [The Metal Toolchain](getting-started/toolchain.md) setup guide, a
-[Running on Hardware](getting-started/hardware.md) flashing guide (honestly banner'd:
-Renode-verified up to flashing), the std-shipped `nrf52840_dk` board (opt-in
+[Running on Hardware](getting-started/hardware.md) flashing guide (Renode-verified up to
+flashing then; since **2026-07-06** the probe-rs path is confirmed on a physical
+nRF52840-DK — blink + button), the std-shipped `nrf52840_dk` board (opt-in
 `use std.nrf52840_dk` — the canonical example is no longer a fictional STM32),
 [porting + importer docs](tooling/porting.md) (which surfaced and fixed two silent
 `svd_import` bugs against the real Nordic SVD), `si` syntax highlighting on this site,
 and a hardware-claims honesty pass. Editor tooling beyond highlighting (tree-sitter,
 LSP, formatter) stays deferred.
+
+**First physical bring-up (2026-07-06).** The metal path left Renode: on a physical
+nRF52840-DK, `blink_std_nrf52840.si` (LED1 at ~1 Hz) and `blink_button_nrf52840.si` (LED1
+plus Button1 toggling it) were built with the C backend and flashed over the on-board
+J-Link with probe-rs, confirming the timer and GPIOTE-interrupt paths on real silicon. This
+is a manual bring-up of the GPIO/timer/GPIOTE paths, not continuous hardware CI, and does
+not cover peripherals whose std bodies still target mock register models (watchdog, I²C).
 
 ## Phase 4+ — deferred, demand-ordered
 
