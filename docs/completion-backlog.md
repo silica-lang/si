@@ -945,9 +945,11 @@ PASS under the standard env (see Toolchain block below).
 
 #### Backlog
 
-- [ ] DX-0 Bootstrap: append this cluster via its own PR; install mdbook 0.4.40;
-      re-verify metal toolchain; baseline `mdbook build docs/book`; stash the built
-      `highlight.js` (hljs 10.1.1) in the session scratchpad as the DX-7 base.
+- [x] DX-0 Bootstrap — PR #154. Cluster appended; mdbook 0.4.40 installed; toolchain
+      re-verified (arm-gcc 15.2.1, Renode 1.16.1.16858, Homebrew llc 22.1.8);
+      gen-llms-full.sh + `mdbook build docs/book` baseline PASS, no warnings; built
+      highlight.js (hljs 10.1.1) + rendered first-program.html stashed in the session
+      scratchpad as the DX-7 base + byte-diff baseline.
 - [ ] DX-1 Install on-ramp: `cargo install --path crates/silicac --locked` documented in
       install.md ("Install the CLI"; also installs dts_import/svd_import; cargo run --
       stays as the hacking alternative; note the book uses bare `silicac` from here on);
@@ -1019,3 +1021,4 @@ PASS under the standard env (see Toolchain block below).
 
 ### DX completed log
 _(append `item — PR #NN — date` here as items land)_
+DX-0 — PR #154 — 2026-07-05
