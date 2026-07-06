@@ -1017,11 +1017,11 @@ PASS under the standard env (see Toolchain block below).
       sample emits all 5 token classes, bash+rust grammars still work; mdbook build
       copies the theme file verbatim; pages carry language-si classes. ebnf stays
       plain (out of scope).
-- [ ] DX-8 README/intro honesty pass: every "runs on real hardware" claim in README +
-      intro.md gets a qualifier or link to the hardware page ("verified against Renode's
-      nRF52840 peripheral models in CI; physical flashing documented but not yet
-      hardware-verified"); the true strong claims (two backends, sim≡metal) untouched.
-      Gate: docs gate; grep shows every hit adjacent to qualifier/link. (deps: DX-5)
+- [x] DX-8 README/intro honesty pass — PR #162. Blockquote, intro paragraph,
+      what-works section, harness table row: "on the nRF52840 … verified against
+      Renode's real peripheral models" + Running-on-Hardware links where load-bearing;
+      two-backends/parity claims untouched. grep "real hardware" README+intro → 0
+      hits. Also resolved the DX-2 NOTE (README --emit-llvm line now says .ll/.ld).
 - [ ] DX-9 Close-out re-audit sweep: fresh-eyes pass from a clean checkout executing
       every documented command (install → toolchain → first program → hardware
       read-through → porting); grep sweeps (nrfjprog|probe-rs documented; nucleo_f401re
@@ -1041,3 +1041,4 @@ DX-4 — PR #158 — 2026-07-05
 DX-5 — PR #159 — 2026-07-05
 DX-6 — PR #160 — 2026-07-05
 DX-7 — PR #161 — 2026-07-05
+DX-8 — PR #162 — 2026-07-06
