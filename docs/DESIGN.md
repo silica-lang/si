@@ -1972,8 +1972,12 @@ the leaf `gpio` and `timer` device types; the atomicity construct (§5.5); SIR +
 (D16/D13) correctly pulled forward because blink-on-metal needs them: a **minimal pin/pad model**
 (pad mux, pull, direction) with **duplicate pin ownership a compile error**, and a **structured
 trace ring buffer** (fault code, handler/device/event id, tick timestamp; text rendered host-side,
-no on-device strings, §4.3 — status, audit C7: the `.noinit` fault RECORD and its boot-time decode
-shipped with P8-A6; the on-metal ring itself is P8-E4). The identical program runs in sim and on
+no on-device strings, §4.3 — status: the `.noinit` fault RECORD and its boot-time decode shipped
+with P8-A6; **the on-metal ring shipped with P8-E4** — 32 × (µs timestamp, kind, arg) words at
+`__trace_ring`/`__trace_idx`, recording reaction fires (fresh fires only for yielding reactions),
+fault dispositions, safe-state entries, and timer catch-ups on BOTH backends; the host renders
+(`harness/trace_ring.sh` reads the ring back from Renode RAM).  Timestamps read TIMER2 CAPTURE
+and are 0 when no tick timer runs). The identical program runs in sim and on
 the nRF52840, the LED blinks,
 the button reaction shares one `cell` with the timer without a manual critical section, and a forced
 fault shows up as a decoded trace record.

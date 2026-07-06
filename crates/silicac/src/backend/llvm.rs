@@ -199,6 +199,9 @@ pub struct LlvmBackend {
     /// only when a watchdog exists (the reset mechanism); the TIMER2 tick handler
     /// counts these down and the idle-loop feed is gated on none having elapsed.
     deadline_ticks: HashMap<usize, u32>,
+    /// audit E4: reaction ids that suspend (their fresh-fire trace lives in the
+    /// segment dispatcher, not the ISR dispatch).
+    yielding_ids: std::collections::HashSet<usize>,
     /// ring name → (element bits, capacity) (P6-1).  A `ring<T,N>` cell lowers to
     /// backing-store globals (`@__ring_<n>_buf/head/tail/count`) + index math,
     /// mirroring the C backend's `ring_info`.
@@ -245,6 +248,7 @@ impl LlvmBackend {
             crit_saved: Vec::new(),
             retry_loop: None,
             deadline_ticks: HashMap::new(),
+            yielding_ids: std::collections::HashSet::new(),
             ring_info: HashMap::new(),
             buffer_info: HashMap::new(),
             array_info: HashMap::new(),
@@ -475,7 +479,17 @@ impl LlvmBackend {
         let has_bus = metal && !bus_reactions.is_empty();
         if metal && (timer.is_some() || needs_tick) {
             // Audit A2: periods coalesced by the ISR overrun catch-up.
+            self.yielding_ids = module
+                .reactions
+                .iter()
+                .filter(|r| r.yields || crate::backend::c::body_has_await(&r.body))
+                .map(|r| r.id)
+                .collect();
             self.globals.push_str("@__si_ticks_skipped = global i32 0\n");
+            // §11 Phase 0 (audit E4): the structured trace ring (32 × 3 words)
+            // + monotone index; @__trace stamps via TIMER2 CAPTURE[1].
+            self.globals.push_str("@__trace_ring = global [96 x i32] zeroinitializer\n@__trace_idx = global i32 0\n");
+            self.functions.push_str("define void @__trace(i32 %kind, i32 %arg) {\nentry:\n  %cap = inttoptr i64 1073782852 to ptr\n  store volatile i32 1, ptr %cap\n  %ccp = inttoptr i64 1073784132 to ptr\n  %t = load volatile i32, ptr %ccp\n  %idx = load i32, ptr @__trace_idx\n  %m = urem i32 %idx, 32\n  %slot = mul i32 %m, 3\n  %s64 = zext i32 %slot to i64\n  %p0 = getelementptr [96 x i32], ptr @__trace_ring, i64 0, i64 %s64\n  store volatile i32 %t, ptr %p0\n  %s1 = add i64 %s64, 1\n  %p1 = getelementptr [96 x i32], ptr @__trace_ring, i64 0, i64 %s1\n  store volatile i32 %kind, ptr %p1\n  %s2 = add i64 %s64, 2\n  %p2 = getelementptr [96 x i32], ptr @__trace_ring, i64 0, i64 %s2\n  store volatile i32 %arg, ptr %p2\n  %n = add i32 %idx, 1\n  store i32 %n, ptr @__trace_idx\n  ret void\n}\n\n");
         }
         if metal {
             if let Some(plan) = &timer {
@@ -1082,6 +1096,9 @@ impl LlvmBackend {
             self.inst(&format!("br label %{}", catch));
             self.label(&armed);
             self.inst(&format!("store volatile i32 {}, ptr {} ; CC[{}] re-armed strictly ahead", ccphi, ccp, idx));
+            if !self.yielding_ids.contains(id) {
+                self.inst(&format!("call void @__trace(i32 1, i32 {}) ; trace ring: fire (audit E4)", id));
+            }
             self.inst(&format!("call void @__reaction_{}()", id));
             self.inst(&format!("br label %{}", skip));
             self.label(&skip);
@@ -1144,6 +1161,9 @@ impl LlvmBackend {
             self.inst(&format!("store volatile i32 0, ptr {} ; clear EVENTS_IN[{}]", ep, ch));
             self.m_asm("dsb 0xf", "ordering");
             for id in rs {
+                if !self.yielding_ids.contains(id) {
+                    self.inst(&format!("call void @__trace(i32 1, i32 {}) ; trace ring: fire (audit E4)", id));
+                }
                 self.inst(&format!("call void @__reaction_{}()", id));
             }
             self.inst(&format!("br label %{}", skip));
@@ -1265,6 +1285,7 @@ impl LlvmBackend {
         self.inst(&format!("switch i32 {}, label %{} [ {} ]", st, default_l, arms.join(" ")));
         // case 0: reset retry/fault, then enter segment 0.
         self.label(&seg0_reset);
+        self.inst(&format!("call void @__trace(i32 1, i32 {}) ; trace ring: fresh fire (audit E4)", n));
         self.inst(&format!("store volatile i32 0, ptr @{}retry", prefix));
         self.inst(&format!("store volatile i32 0, ptr @{}faulted", prefix));
         self.inst(&format!("br label %{}", body_labels[0]));
@@ -2861,6 +2882,7 @@ impl LlvmBackend {
             self.inst(&format!("store volatile i32 %{}, ptr @__latch_{}", f, f));
         }
         self.inst("store volatile i32 1396786757, ptr @__latch_magic ; 0x53414645 \"SAFE\"");
+        self.inst("call void @__trace(i32 3, i32 %kind) ; trace ring: safe state (audit E4)");
         self.m_asm("dsb 0xf", "latch committed before the drive");
         self.inst("call void @__drive_safe()");
         match module.safe_policy {

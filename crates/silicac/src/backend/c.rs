@@ -482,6 +482,9 @@ impl CBackend {
         self.line(&format!("/* {} */", comment));
         self.line(&format!("static void {}(void) {{", fn_name));
         self.indent += 1;
+        if self.target == Target::MetalNrf52840 {
+            self.line(&format!("__trace(1U, {}U); /* trace ring: fire (audit E4) */", reaction.id));
+        }
         // Declare reaction-local temporaries (`__busN`, `__rN`, op-inlining
         // `__argN`, …) that the sim keeps in its activation frame; globals
         // (cells / module `let`s) are declared module-wide already.
@@ -585,7 +588,7 @@ impl CBackend {
         self.indent += 1;
         self.line(&format!("switch ({}.__state) {{", frame));
         self.indent += 1;
-        self.line(&format!("case 0U: {f}.__retry = 0U; {f}.__faulted = 0U; goto __seg_{n}_0;", f = frame, n = n));
+        self.line(&format!("case 0U: __trace(1U, {n}U); {f}.__retry = 0U; {f}.__faulted = 0U; goto __seg_{n}_0;", f = frame, n = n));
         for s in 1..segs.len() {
             self.line(&format!("case {s}U: goto __seg_{n}_{s};", s = s, n = n));
         }
@@ -785,6 +788,7 @@ impl CBackend {
                 let _ = frame;
             }
             SirDisposition::Skip => {
+                self.line("__trace(2U, 0xFFFFFFFFU); /* trace ring: skip disposition (audit E4) */");
                 self.line(&format!("{}.__state = 0U; return; /* skip: drop this activation */", frame))
             }
             SirDisposition::Safe => {
@@ -1053,7 +1057,10 @@ impl CBackend {
                 self.line(&format!("if (__retry < {}U) continue; /* retry */", max));
                 self.line("__enter_safe_state(6U, 0U, 0U, 0U); /* retries exhausted → Layer 3 (audit A8) */");
             }
-            SirDisposition::Skip => self.line("return; /* skip: drop this activation */"),
+            SirDisposition::Skip => {
+                self.line("__trace(2U, 0xFFFFFFFFU); /* trace ring: skip disposition (audit E4) */");
+                self.line("return; /* skip: drop this activation */");
+            }
             SirDisposition::Safe => {
                 self.line("__enter_safe_state(4U, 0U, 0U, 0U); /* safe disposition (§5.6, audit A6) */");
             }
@@ -1143,11 +1150,38 @@ impl CBackend {
             let regs = self.device_regs.get(&wdt)?;
             crate::backend::wdt_protocol(regs, module.watchdog_timeout_ns.unwrap_or(0)).map(|p| p.feed)
         });
+        // §11 Phase 0 (audit E4): the structured trace ring — 32 entries of
+        // (timestamp µs, kind, arg), no strings on device; the host renders.
+        // Kinds: 1 = reaction fire (arg = reaction id), 2 = fault disposition
+        // (arg = reaction id), 3 = safe state (arg = fault kind),
+        // 4 = timer catch-up (arg = ticks skipped so far).
+        self.line("#define __TRACE_N 32U");
+        self.line("volatile uint32_t __trace_ring[__TRACE_N * 3U];");
+        self.line("volatile uint32_t __trace_idx = 0U; /* monotonically increasing; slot = idx % N */");
+        self.line("static void __trace(uint32_t kind, uint32_t arg) {");
+        self.indent += 1;
+        self.line(&format!(
+            "*(volatile uint32_t *)0x{:08x}UL = 1UL; /* TIMER2 CAPTURE[1]: stamp */",
+            TICK_TIMER_BASE + 0x040 + 4
+        ));
+        self.line(&format!(
+            "uint32_t __t = *(volatile uint32_t *)0x{:08x}UL; /* CC[1] µs */",
+            TICK_TIMER_BASE + 0x540 + 4
+        ));
+        self.line("uint32_t __slot = (__trace_idx % __TRACE_N) * 3U;");
+        self.line("__trace_ring[__slot] = __t;");
+        self.line("__trace_ring[__slot + 1U] = kind;");
+        self.line("__trace_ring[__slot + 2U] = arg;");
+        self.line("__trace_idx++;");
+        self.indent -= 1;
+        self.line("}");
+        self.emit_newline();
         self.line("static void __enter_safe_state(uint32_t kind, uint32_t pc, uint32_t addr, uint32_t site) {");
         self.indent += 1;
         self.line("__asm__ volatile(\"cpsid i\" ::: \"memory\"); /* no further reactions */");
         self.line("__latch_kind = kind; __latch_pc = pc; __latch_addr = addr; __latch_site = site;");
         self.line("__latch_magic = 0x53414645UL; /* \"SAFE\" */");
+        self.line("__trace(3U, kind); /* trace ring: safe state (audit E4) */");
         self.line("__DSB();");
         self.line("__drive_safe();");
         match module.safe_policy {
@@ -2207,6 +2241,7 @@ impl CBackend {
             self.line(&format!("  *(volatile uint32_t *)0x{cap0:08x}UL = 1UL; /* TASKS_CAPTURE[0]: CC[0] = live counter */"));
             self.line(&format!("  uint32_t __cnt = *(volatile uint32_t *)0x{cc0:08x}UL;"));
             self.line(&format!("  while ((int32_t)(__cc - __cnt) <= 0) {{ __cc += {TICK_PERIOD_US}UL; __si_ticks_skipped++; }}"));
+                self.line("  if (__si_ticks_skipped != 0U) { __trace(4U, __si_ticks_skipped); } /* audit E4 */");
             self.line(&format!("  *(volatile uint32_t *)0x{cc0:08x}UL = __cc; /* CC[0] re-armed strictly ahead */ }}"));
             // now() 64-bit extension: sample the counter, bump the high word on a
             // 32-bit wrap (the 1 ms tick always catches the ~4295 s wrap).
@@ -2268,6 +2303,7 @@ impl CBackend {
                 self.line(&format!("  *(volatile uint32_t *)0x{cap:08x}UL = 1UL; /* TASKS_CAPTURE[{idx}]: CC[{idx}] = live counter */"));
                 self.line(&format!("  uint32_t __cnt = *(volatile uint32_t *)0x{cc:08x}UL;"));
                 self.line(&format!("  while ((int32_t)(__cc - __cnt) <= 0) {{ __cc += {ticks}UL; __si_ticks_skipped++; }}"));
+                self.line("  if (__si_ticks_skipped != 0U) { __trace(4U, __si_ticks_skipped); } /* audit E4 */");
                 self.line(&format!("  *(volatile uint32_t *)0x{cc:08x}UL = __cc; /* CC[{idx}] re-armed strictly ahead */ }}"));
                 self.line(&format!("{}();", reaction_fn_name(*id)));
                 self.indent -= 1;
