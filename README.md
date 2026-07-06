@@ -6,16 +6,18 @@
 > An experimental, **embedded-native** and **agentic-native** programming language.
 > File extension: `.si`. Status: early but substantial — the reactive core, composed
 > devices on buses, and the full numeric/fault/typestate surface run in a deterministic
-> simulator **and** on real hardware (nRF52840), through **two independent backends** (C
+> simulator **and** on the nRF52840, through **two independent backends** (C
 > and LLVM) that are held to behavioral `sim ≡ metal` parity in Renode — per-feature gates
 > against real peripheral models (nRF52840 TWI, watchdog, GPIOTE, timers), run in CI nightly.
+> Hardware claims are Renode-verified; [flashing a physical DK](https://silica-lang.github.io/si/getting-started/hardware.html)
+> is documented but not yet hardware-verified.
 
 Silica is a programming language for microcontrollers. Its semantics are built from hardware
 concepts — devices, registers, interrupts, time, resources, and capabilities — rather than the
 files/heap/`errno` vocabulary most embedded toolchains inherit from C and UNIX. It also aims to
 be straightforward for tools to analyze and edit, AI agents included: there is no hidden state,
 the grammar is regular and unambiguous, and code is typed structure rather than text that only
-gains meaning after a build. Programs run in a deterministic simulator and on real hardware from
+gains meaning after a build. Programs run in a deterministic simulator and on the nRF52840 from
 the same source.
 
 The full rationale, type system, execution model, and roadmap live in
@@ -34,14 +36,16 @@ also published in the [llms.txt](https://llmstxt.org/) format for AI agents:
 | [`crates/silicac`](crates/silicac) | `silicac`, the Rust compiler (lexer → parser → resolver → SIR → consumers). |
 | [`crates/silicac/std`](crates/silicac/std) | The standard library: peripheral `device`s authored in `.si` (e.g. `gpio`, `timer`). |
 | [`examples`](examples) | Example `.si` programs (host, sim, and nRF52840 metal). |
-| [`harness`](harness) | The Renode gate suite — each script asserts a feature matches `sim ≡ metal` on real hardware, for **both** the C and the LLVM backend (`BUILD=llvm`). See [`harness/README.md`](harness/README.md). |
+| [`harness`](harness) | The Renode gate suite — each script asserts a feature matches `sim ≡ metal` against Renode's real nRF52840 peripheral models, for **both** the C and the LLVM backend (`BUILD=llvm`). See [`harness/README.md`](harness/README.md). |
 
 ## What works today
 
 The compiler runs the **reactive core, composed devices on buses, and the full
 numeric/fault/typestate surface** — every feature in a deterministic host simulator and on
-real hardware (nRF52840), from one source, with the metal image emitted by **either** of two
-independent backends.
+the nRF52840 (verified against Renode's real peripheral models in CI; [physical
+flashing](https://silica-lang.github.io/si/getting-started/hardware.html) is documented but
+not yet hardware-verified), from one source, with the metal image emitted by **either** of
+two independent backends.
 
 **The language**
 - `program` / `board` / `soc` / `device` (`regs`/`config`/`needs`/`ops`/`emits`), typed pin
@@ -122,8 +126,9 @@ cargo run -- examples/hello.si -o /tmp/hello && /tmp/hello
 # Build a bare-metal nRF52840 image via the C backend (needs arm-none-eabi-gcc)
 cargo run -- --target metal-nrf52840 examples/blink_button_nrf52840.si -o blink.elf
 
-# ...or via the LLVM backend — same metal target, a structurally independent path (needs llc)
-cargo run -- --target metal-nrf52840 --emit-llvm examples/blink_button_nrf52840.si -o blink.elf
+# ...or via the LLVM backend — same metal target, a structurally independent path (needs llc;
+# emits blink.ll + blink.ld, see the book's Metal Toolchain page for the assemble/link steps)
+cargo run -- --target metal-nrf52840 --emit-llvm examples/blink_button_nrf52840.si -o blink
 
 # Run the test suite
 cargo test
