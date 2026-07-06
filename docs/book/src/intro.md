@@ -5,8 +5,8 @@ language. File extension: `.si`. Status: early but substantial — the reactive 
 composed devices on buses, and the full numeric/fault/typestate surface run in a
 deterministic simulator and on the nRF52840, through two independent backends
 (C and LLVM) held to `sim ≡ metal` parity against Renode's real peripheral models in CI
-([flashing a physical DK](getting-started/hardware.md) is documented but not yet
-hardware-verified).
+(and [flashing a physical DK](getting-started/hardware.md) was confirmed on real hardware on
+2026-07-06 — blink + button via probe-rs).
 
 It has two design goals:
 
