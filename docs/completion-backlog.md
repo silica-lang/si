@@ -889,8 +889,12 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
       C+llvm (INTENSET=0 mid-gap, awaits resolve across re-arms); 5 regressions
       re-PASS. FOUND: cast-wrapped now() escaped module_uses_now (latent) —
       walker fixed. Sleep roadmap (RTC trade, System OFF) documented post-P8.
-- [ ] E7 DMA/buffer-ownership design note (D03): confront EasyDMA-style pointer
-      registers on paper; implementation deferred to P9 unless C3 forces it.
+- [x] E7 DMA design note — PR #150. docs/design-notes/dma-buffer-ownership.md:
+      the four holes (minting/flight aliasing/lifetime/placement), lend confined
+      to dma_ptr stores, compiler-clamped counts, hardware-owned flight windows
+      across the suspension, reclaim-on-fault obligation, Renode-real gate story
+      (EasyDMA-native models), B6 caller surface unchanged. Implementation = P9.
+      — **Cluster P8-E complete (7/7 + E2b queued post-P8).**
 - [ ] FINAL Re-audit sweep: verify every finding in `docs/audit-2026-07-04.md` is fixed
       (cite test/PR) or dispositioned; add a resolution column to the audit doc.
 
