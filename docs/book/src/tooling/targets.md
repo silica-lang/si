@@ -163,3 +163,6 @@ RENODE=/path/to/renode BUILD=llvm ./harness/metal_vs_sim.sh
 The simulator, the C backend, and the LLVM backend are all consumers of the same SIR, so this
 gate — run for each backend, across the whole [harness suite](https://github.com/silica-lang/si/tree/main/harness) —
 is what keeps all three, and the IR boundary between them, honest.
+
+To bring the toolchain up on a *new* board or SoC, start from the importers —
+[Porting: New Boards, SoCs & the Importers](porting.md).

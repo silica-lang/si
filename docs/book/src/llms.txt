@@ -37,6 +37,7 @@ This file is the LLM-oriented index of the Silica documentation, in the [llms.tx
 ## Tooling
 - [The Deterministic Simulator](https://silica-lang.github.io/si/tooling/simulator.html): a reproducible host simulator with event/fault injection
 - [Targets & Codegen](https://silica-lang.github.io/si/tooling/targets.html): the SIR boundary, the C backend, and the nRF52840 metal target
+- [Porting: New Boards, SoCs & the Importers](https://silica-lang.github.io/si/tooling/porting.html): dts_import (board topology) and svd_import (register maps), with the hand-finish walkthrough and scope
 
 ## Reference
 - [Examples Tour](https://silica-lang.github.io/si/examples.html): the 30 example `.si` programs, grouped by topic

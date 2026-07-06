@@ -95,7 +95,9 @@ independent backends.
   `HardFault_Handler` that decodes against the same maps.
 - **DTS→Silica importer** (§8): the `dts_import` tool (`cargo run --bin dts_import <board.dts>`)
   turns a flat device tree into a `board`/`soc` skeleton — every unmapped node is a diagnosed
-  stub, never a silent drop.
+  stub, never a silent drop. Its sibling `svd_import` turns CMSIS-SVD register maps into typed
+  `device` declarations; the [porting guide](https://silica-lang.github.io/si/tooling/porting.html)
+  walks both.
 
 Deferred (not foreclosed — see §10/§11): the `arena` container (its siblings `buffer`/`pool`
 shipped), and float comparisons / int↔float conversion / `f64` on the single-precision M4F.
