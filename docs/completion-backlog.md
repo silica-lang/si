@@ -906,3 +906,119 @@ sides), Rust 1.96.0 / arm-gcc 15.2 / Renode 1.16.1 env as recorded in Iteration 
 
 ### P8 completed log
 _(append `item — PR #NN — date` here as items land)_
+
+### Cluster DX — developer experience (2026-07-05)
+
+Plan: `~/.claude/plans/fill-the-gap-using-tender-ocean.md`. Fills the six gaps from the
+2026-07-05 DX audit: install on-ramp, metal-toolchain setup docs, physical-flashing guide,
+a std-shipped board (+ de-fictionalized first example), porting/importer docs, and book
+syntax highlighting. Same loop protocol as P0–P8: one item per iteration, own branch + PR
+off fresh `main` (never stack), auto-squash-merged after gate + CI green.
+User decisions: flashing guide written but banner'd unverified-on-hardware (all
+verification is Renode); highlighting only (no tree-sitter/LSP/formatter); auto-merge.
+
+**DX docs gate (every item unless noted):**
+- `mdbook build docs/book` (0.4.40, matching docs.yml) exits 0, no new warnings.
+- `docs/book/gen-llms-full.sh` runs cleanly.
+- Page added/renamed ⇒ update `docs/book/src/SUMMARY.md` AND the hand-maintained
+  `docs/book/src/llms.txt` index (one-line description, existing style).
+- Every shell command shown on a new/changed page executed verbatim once on this machine
+  (or explicitly labeled CI-tested / vendor-documented); transcript excerpt in PR body.
+- Every `si` snippet quotes a repo example or was compile-checked (`--sim` or parse run).
+
+**DX metal gate (`[metal]` items, additional):** `cargo test` 100% green with a new
+covering test; `./harness/metal_vs_sim.sh` AND `BUILD=llvm ./harness/metal_vs_sim.sh`
+PASS under the standard env (see Toolchain block below).
+
+**Toolchain (DX Iteration 0) — verified 2026-07-05:**
+- arm-none-eabi-gcc 15.2.1 (Arm GNU Toolchain 15.2.Rel1) at
+  `$HOME/arm-gnu-toolchain-15.2/Payload/bin`.
+- Renode v1.16.1.16858 at `$HOME/Renode.app/Contents/MacOS/renode` (`$RENODE`).
+- llc: Homebrew LLVM 22.1.8 at `/opt/homebrew/opt/llvm/bin`.
+- mdbook 0.4.40 installed via `cargo install mdbook --version 0.4.40 --locked`.
+- Env for metal items:
+  ```sh
+  . "$HOME/.cargo/env"
+  export PATH="$HOME/arm-gnu-toolchain-15.2/Payload/bin:$PATH"
+  export RENODE="$HOME/Renode.app/Contents/MacOS/renode"
+  ```
+
+#### Backlog
+
+- [x] DX-0 Bootstrap — PR #154. Cluster appended; mdbook 0.4.40 installed; toolchain
+      re-verified (arm-gcc 15.2.1, Renode 1.16.1.16858, Homebrew llc 22.1.8);
+      gen-llms-full.sh + `mdbook build docs/book` baseline PASS, no warnings; built
+      highlight.js (hljs 10.1.1) + rendered first-program.html stashed in the session
+      scratchpad as the DX-7 base + byte-diff baseline.
+- [ ] DX-1 Install on-ramp: `cargo install --path crates/silicac --locked` documented in
+      install.md ("Install the CLI"; also installs dts_import/svd_import; cargo run --
+      stays as the hacking alternative; note the book uses bare `silicac` from here on);
+      first-program.md pointer + `silicac examples/hello.si` path fix; README build
+      section gets the install line. Gate: docs gate + run the install for real +
+      `silicac --sim examples/blink_button.si` from PATH. (deps: DX-0)
+- [ ] DX-2 Toolchain setup guide: new `getting-started/toolchain.md` ("The Metal
+      Toolchain") after install.md in SUMMARY — needs-matrix (host cc / arm-gcc / llc /
+      Renode); macOS (ARM GCC 15.2 pkg payload-expand workaround + brew cask
+      alternative; keg-only llvm note; Renode portable + RENODE env); Linux from
+      renode-smoke.yml (labeled CI-tested); verify block = metal build both backends +
+      metal_vs_sim.sh. install.md parentheticals link here. Gate: docs gate + macOS
+      verify block executed for real. (deps: DX-1)
+- [ ] DX-3 `board nrf52840_dk` in std `[metal]`: new `crates/silicac/std/nrf52840_dk.si`
+      (body from the Renode-proven inline board in examples/blink_button_nrf52840.si,
+      enriched selectively from dts_examples/nrf52840dk.imported.si; provenance +
+      selective-loading caveat in header). New tests/std_board.rs (implicit load-all
+      resolves `use board nrf52840_dk`; explicit `use std.nrf52840_dk` works; pin the
+      selective-loading-omits-board failure mode). Convert ONLY
+      examples/blink_button_nrf52840.si to the std board (other metal examples keep
+      inline boards — deliberate, churn risk). New minimal examples/blink_std_nrf52840.si.
+      structure.md gets a "boards can ship in std" paragraph. Gate: metal gate with the
+      converted example; new example metal-compiles + sim-runs; test.yml smoke set green.
+      (deps: DX-0)
+- [ ] DX-4 De-fictionalize first-program + README: first-program.md leads with the real
+      std board (sim first, forward-links); README snippet swaps nucleo_f401re →
+      nrf52840_dk; examples/blink_button.si KEPT but header-labeled "fictional board,
+      sim-only demo of inline board authoring". Gate: docs gate; sim-run every quoted
+      example; `grep -rn nucleo_f401re docs/ README.md` → only labeled-fictional hits.
+      (deps: DX-3)
+- [ ] DX-5 "Running on Hardware" guide: new `getting-started/hardware.md` (SUMMARY order:
+      install, toolchain, first-program, hardware). Top banner: verified continuously in
+      Renode; flashing steps follow vendor docs, NOT yet run on physical hardware by this
+      project. Image facts (vectors at 0x0, no SoftDevice ⇒ chip-erase, no BLE); build +
+      objcopy to hex; probe-rs path (`probe-rs run --chip nRF52840_xxAA blink.elf`,
+      erase/recover); nrfjprog path (`--program blink.hex --chip-erase --verify -f NRF52
+      --reset`, `--recover`, nrfutil-migration note); expected LED1 P0.13 / Button1 P0.11
+      behavior. Gate: docs gate; ELF build + objcopy executed locally; flasher syntax
+      verified against current vendor docs via web (cited in PR body). (deps: DX-2, DX-3)
+- [ ] DX-6 Porting guide + importer docs: new `tooling/porting.md` after targets.md —
+      dts_import reference with a real run against dts_examples/nrf52840dk.dts (actual
+      output vs the hand-finished .si); svd_import reference with a real run against a
+      downloaded nrf52840.svd (scratchpad only); DTS→board, SVD→devices, hand-finish,
+      sim-run walkthrough; honest scope note (new SoC parses/simulates; new metal target
+      = compiler work). Pointers in README repo-layout table + targets.md. Gate: docs
+      gate; both CLIs executed for real; page output matches actual output. (deps: DX-1;
+      soft DX-3)
+- [ ] DX-7 `si` syntax highlighting: new `docs/book/theme/highlight.js` = stock bundled
+      hljs 10.1.1 build (DX-0 stash) + appended `hljs.registerLanguage('si', ...)` (v10
+      API): comments, strings, keywords, true/false, types (bool, u\d+/i\d+, instant,
+      duration, fixed, ring…), numbers with underscores + unit suffixes (500ms, 8MHz,
+      512K). sh stays bundled-bash; ebnf stays plain. Gate: node one-liner proves
+      getLanguage('si') + sample emits hljs-keyword; mdbook build passes and built HTML
+      contains hljs-keyword in an si block; a language-sh block renders byte-identical
+      vs the DX-0 baseline; visual spot-check in PR body. (deps: DX-0; reorderable)
+- [ ] DX-8 README/intro honesty pass: every "runs on real hardware" claim in README +
+      intro.md gets a qualifier or link to the hardware page ("verified against Renode's
+      nRF52840 peripheral models in CI; physical flashing documented but not yet
+      hardware-verified"); the true strong claims (two backends, sim≡metal) untouched.
+      Gate: docs gate; grep shows every hit adjacent to qualifier/link. (deps: DX-5)
+- [ ] DX-9 Close-out re-audit sweep: fresh-eyes pass from a clean checkout executing
+      every documented command (install → toolchain → first program → hardware
+      read-through → porting); grep sweeps (nrfjprog|probe-rs documented; nucleo_f401re
+      only labeled-fictional; bare `silicac` preceded by install pointer); small
+      stragglers fixed in-PR, sizeable ones become noted backlog items; roadmap.md DX
+      status line; llms.txt ↔ SUMMARY consistency. Gate: docs gate; re-audit checklist
+      with per-gap evidence in PR body; announce complete, do NOT re-arm.
+      (deps: DX-1..DX-8)
+
+### DX completed log
+_(append `item — PR #NN — date` here as items land)_
+DX-0 — PR #154 — 2026-07-05
