@@ -1837,6 +1837,15 @@ over Zephyr. Drivers are designed from **datasheets** — the real `regs`/`ops` 
 dovetails with a future datasheet-extraction pipeline. The line is sharp: *DTS is data we ingest;
 the driver framework is a model we reject.*
 
+> **Status (audit E5 — the SVD companion).** An `svd_import` binary (`silicac::svd`) reads a
+> CMSIS-SVD subset (peripherals → registers → fields, `bitOffset`/`bitWidth` and `bitRange`
+> forms) and emits Silica `device` declarations with `regs` blocks — topology comes from DTS,
+> register maps from SVD.  The emitted text must PARSE as Silica (round-trip-tested); anything
+> outside the subset (`derivedFrom`, `<dim>` arrays, non-8/16/32-bit registers) is a commented
+> stub or a skip PLUS a diagnostic (§8/D10 — never a silent scrape).  Access/reset semantics
+> (side effects, `w1c`) are not in SVD's subset and must be curated by hand — stated in the
+> generated header.
+>
 > **Status (MVP — audit #35 P7-8a/b).** A `dts_import` binary (`silicac::dts`) parses a **flat** `.dts`
 > subset and emits a `board`/`soc` skeleton. **Ingested:** the `model` → board name; the `soc` node's
 > `compatible` part → soc name; `memory` nodes' `reg` → memory regions; a `clock-frequency` → the
