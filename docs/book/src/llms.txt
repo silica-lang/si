@@ -43,6 +43,7 @@ This file is the LLM-oriented index of the Silica documentation, in the [llms.tx
 
 ## Reference
 - [Examples Tour](https://silica-lang.github.io/si/examples.html): the 30 example `.si` programs, grouped by topic
+- [Grammar](https://silica-lang.github.io/si/reference/grammar.html): the complete normative EBNF grammar as the sic compiler parses it, with the not-yet-implemented forms flagged
 - [Status & Roadmap](https://silica-lang.github.io/si/roadmap.html): phases 0–4 and project scope
 
 ## Source

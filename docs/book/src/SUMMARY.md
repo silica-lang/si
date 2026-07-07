@@ -46,4 +46,5 @@
 # Reference
 
 - [Examples Tour](examples.md)
+- [Grammar](reference/grammar.md)
 - [Status & Roadmap](roadmap.md)

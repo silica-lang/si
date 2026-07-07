@@ -42,7 +42,7 @@ forms:
 
 ```ebnf
 module      = { item } ;
-item        = interface | device | board | program | overlay | const | comptime_fn ;
+item        = interface | device | board | program | overlay | sim | const | fn | use ;
 ```
 
 The major forms map onto the chapters in this section:
@@ -58,49 +58,15 @@ The major forms map onto the chapters in this section:
   downstream devices `needs`. See [Composed Devices on a Bus](composition.md).
 - `overlay` — typed structured edits over a named target. See
   [Typed Overlays](overlays.md).
-- `const` / `comptime_fn` — compile-time values and helpers.
+- `const` / `fn` — compile-time values and pure helper functions.
 
-## A sketch of the grammar
+## The complete grammar
 
-The following EBNF-ish sketch is illustrative, not final, but it shows the
-overall structure. Every snippet elsewhere in these docs is meant to parse under
-it.
-
-```ebnf
-device      = "device" ident [ "implements" ident { "," ident } ] "{"
-                [ regs_sec ] [ config_sec ] [ needs_sec ] ops_sec [ states_sec ] [ safe_sec ]
-              "}" ;
-regs_sec    = "regs" "{" { reg_decl } "}" ;
-reg_decl    = ident ":" reg_type "at" int_lit "{" { field_decl } "}" ;
-field_decl  = ident ":" ( "bit" "[" int "]" | "field" "[" int ":" int "]" )
-                [ "=" ident ] [ "as" enum_ref ] ;
-
-ops_sec     = "ops" "{" { op_decl | emit_decl } "}" ;
-op_decl     = "op" ident "(" [ params ] ")" [ "when" state_expr ]
-                "->" return_type [ "yields" ] block ;
-emit_decl   = "emits" ident ":" "event" [ "when" cond ] ;
-
-return_type = type | type "or" "fault" ;
-
-program     = "program" ident "{" { use_decl | let_decl | state_decl | reaction } "}" ;
-reaction    = ( "on" event_ref | "every" duration_lit ) [ "within" duration_lit ]
-                [ overflow_clause ] [ fault_disp ] block ;
-overflow_clause = "on" "overflow" ( "coalesce" | "drop_newest" | "fault" ) ;
-fault_disp  = "on" "fault" disposition ;
-
-block       = "{" { stmt } "}" ;
-stmt        = assign | reg_write | call
-            | "match" expr "{" { match_arm } "}"     (* lit, or `ok` / `ok` ident / `fault` ident *)
-            | "atomic" block
-            | "poll" cond "within" duration_lit "else" "fault" ident
-            | "await" cond "within" duration_lit "else" "fault" ident
-            | "become" ident ;
-
-overlay     = "overlay" ident "for" path "{" { edit } "}" ;
-edit        = "set" path "=" expr
-            | "extend" path block
-            | "remove" path ;
-```
+The sketch above shows the *shape*; the full, normative grammar — every
+production the `sic` compiler accepts, in EBNF — lives in the
+[Grammar](../reference/grammar.md) reference chapter. It is reconstructed directly
+from the lexer and parser, so it tracks what actually compiles, and it clearly
+flags the few forms that are documented but not yet implemented.
 
 You will recognize each of these forms in the chapters ahead. The next one starts
 where most programs do — with a [device, a board, and a program](structure.md).
