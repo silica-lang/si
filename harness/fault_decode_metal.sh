@@ -14,6 +14,7 @@
 # toggles) and (b) the HardFault handler actually executes and records the fault
 # (the no-valid-BFAR path: owner stays -1, pending latches 1) via PC-entry.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/fault_nrf52840.si}"
@@ -58,6 +59,7 @@ echo "== run on metal (Renode) — the decoder coexists with a live program =="
 # 0x50000504 bit13).  The address→owner decode itself is validated by the sim
 # oracle above + the hermetic IR-shape canary.
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -69,7 +71,7 @@ emulation RunFor "0.50"
 sysbus ReadDoubleWord 0x50000504
 quit
 RESC
-mapfile -t RAW < <(timeout 150 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 150 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 2 )) || { echo "FAIL: expected 2 readbacks, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1; }
 L1=$(( (RAW[0] & 0x2000) != 0 ? 1 : 0 )); L2=$(( (RAW[1] & 0x2000) != 0 ? 1 : 0 ))
 echo "metal: LED @250ms=$L1 (before first fire) @750ms=$L2 (after) — expect 0 then 1"

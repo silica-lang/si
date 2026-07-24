@@ -9,6 +9,7 @@
 #
 # Requires: cargo, LLVM (`llc`), arm-none-eabi-gcc, Renode. Uses examples/blink_nrf52840.si.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/blink_nrf52840.si"
@@ -39,6 +40,7 @@ echo "== run on metal (Renode, SysTick/TIMER pinned to 64MHz) =="
 # LED off at boot; toggles at 500/1000/1500/2000ms. Sample P0.13 at half-period
 # offsets (750/1250/1750/2250ms) → expect on/off/on/off = 1,0,1,0.
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -54,7 +56,7 @@ emulation RunFor "0.5000"
 sysbus ReadDoubleWord 0x50000504
 quit
 RESC
-mapfile -t RAW < <(timeout 150 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 150 | grep -E '^0x[0-9A-Fa-f]{8}')
 if (( ${#RAW[@]} != 4 )); then echo "FAIL: expected 4 samples, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1; fi
 METAL_SEQ=()
 for v in "${RAW[@]}"; do METAL_SEQ+=( $(( ( $(( v )) & 0x2000 ) != 0 ? 1 : 0 )) ); done

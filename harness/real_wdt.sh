@@ -14,6 +14,7 @@
 # Reset detection: a canary value is seeded into `samples` mid-run; a machine
 # reset re-runs boot init and clobbers it back to a small counter value.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/wdt_real_nrf52840.si"
@@ -48,6 +49,7 @@ run_scenario() {
   local resc="$WORK/run_$latency_us.resc"
   cat > "$resc" <<RESC
 i @$REPO/harness/MockBusController.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister twi0
@@ -61,7 +63,7 @@ emulation RunFor "0.9"
 sysbus ReadDoubleWord $SAMPLES
 quit
 RESC
-  timeout 200 "$RENODE" --console --disable-xwt --plain -e "include @$resc" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1
+  renode_run "$resc" 200 | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1
 }
 
 echo "== wedged bus (never completes) — the REAL watchdog must reset =="

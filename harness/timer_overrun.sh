@@ -18,6 +18,7 @@
 #
 # Requires: cargo, arm-none-eabi-gcc/nm, Renode (and llc for BUILD=llvm).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/every_overrun_nrf52840.si"
@@ -54,6 +55,7 @@ done
 echo "== run on metal (Renode, 3.0 s virtual) =="
 RESC="$WORK/run.resc"
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -65,8 +67,7 @@ sysbus ReadDoubleWord $BURSTS_ADDR
 sysbus ReadDoubleWord $SKIP_ADDR
 quit
 RESC
-mapfile -t RAW < <(timeout 300 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 \
-  | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 300 | grep -E '^0x[0-9A-Fa-f]{8}')
 if (( ${#RAW[@]} != 3 )); then echo "FAIL: expected 3 reads, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1; fi
 TICKS=$(( RAW[0] )); BURSTS=$(( RAW[1] )); SKIPPED=$(( RAW[2] ))
 echo "metal: ticks=$TICKS bursts=$BURSTS skipped=$SKIPPED"

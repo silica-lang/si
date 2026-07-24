@@ -18,6 +18,7 @@
 # sidestep (fresh boot per outcome) when a yielding `every` reaction could fire
 # only once on metal.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # Default: the leaf-bus-op example (P2-4); pass a path to validate another (e.g.
@@ -58,6 +59,7 @@ echo "== run on metal (Renode, mock bus @ 0x4000_3000, IRQ→NVIC#8) =="
 # every arm must have fired exactly once.
 cat > "$RESC" <<RESC
 i @$REPO/harness/MockBusController.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister twi0
@@ -81,8 +83,7 @@ quit
 RESC
 
 mapfile -t RAW < <(
-  "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 \
-    | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}'
+  renode_run "$RESC" | grep -E '^0x[0-9A-Fa-f]{8}'
 )
 if [[ ${#RAW[@]} -ne 4 ]]; then
   echo "FAIL: expected 4 memory samples from Renode, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1

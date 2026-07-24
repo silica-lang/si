@@ -8,6 +8,7 @@
 #
 # Requires: cargo, LLVM (`llc`), arm-none-eabi-gcc/nm, Renode.  No mock needed.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/fixed_nrf52840.si}"
@@ -47,6 +48,7 @@ TRIPLE_A="$(addr triple)"; QUARTER_A="$(addr quarter)"; N_A="$(addr n)"
 
 echo "== run on metal (Renode) — sys.start computes at boot =="
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -58,7 +60,7 @@ sysbus ReadDoubleWord $QUARTER_A
 sysbus ReadDoubleWord $N_A
 quit
 RESC
-mapfile -t RAW < <(timeout 150 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 150 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 3 )) || { echo "FAIL: expected 3 readbacks, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1; }
 M_TRIPLE=$(( RAW[0] )); M_QUARTER=$(( RAW[1] )); M_N=$(( RAW[2] ))
 echo "metal: triple=$M_TRIPLE quarter=$M_QUARTER n=$M_N"

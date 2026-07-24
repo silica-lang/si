@@ -9,6 +9,7 @@
 #
 # Requires: cargo, LLVM (`llc`), arm-none-eabi-gcc/nm, Renode.  No mock needed.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/float_nrf52840.si}"
@@ -46,6 +47,7 @@ ACC_A="$(addr acc)"; OUT_A="$(addr out)"
 
 echo "== run on metal (Renode, NVIC/TIMER pinned to 64MHz) =="
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -56,7 +58,7 @@ sysbus ReadDoubleWord $ACC_A
 sysbus ReadDoubleWord $OUT_A
 quit
 RESC
-mapfile -t RAW < <(timeout 150 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 150 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 2 )) || { echo "FAIL: expected 2 readbacks, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1; }
 M_ACC=$(( RAW[0] )); M_OUT=$(( RAW[1] ))
 echo "metal: acc=$M_ACC out=$M_OUT  (IEEE bits; expect acc=$S_ACC out=$S_OUT)"

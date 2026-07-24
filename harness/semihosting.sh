@@ -40,6 +40,7 @@ echo "== run on metal (Renode, SemihostingUart → file) =="
 # Attach a SemihostingUart to the CPU (the nRF repl declares none) and capture it
 # to a file with immediate flush, so the output is on disk before quit.
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 machine LoadPlatformDescriptionFromString "uartSemihosting: UART.SemihostingUart @ cpu"

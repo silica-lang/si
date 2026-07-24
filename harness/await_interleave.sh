@@ -10,6 +10,7 @@
 #   RENODE=… ./harness/await_interleave.sh           # C backend
 #   BUILD=llvm RENODE=… ./harness/await_interleave.sh # LLVM backend
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/await_interleave_nrf52840.si}"
@@ -45,6 +46,7 @@ DONE_A="$(arm-none-eabi-nm "$ELF" | awk '$3=="done"{print "0x"$1}')"
 
 echo "== run on metal (Renode, NVIC/TIMER/SysTick pinned to 64MHz) =="
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -54,7 +56,7 @@ emulation RunFor "0.40"
 sysbus ReadDoubleWord $DONE_A
 quit
 RESC
-RAW="$(timeout 150 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
+RAW="$(renode_run "$RESC" 150 | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
 [[ -n "$RAW" ]] || { echo "FAIL: no readback from Renode"; exit 1; }
 M_DONE=$(( RAW ))
 echo "metal final done = $M_DONE  (expect > 0, and = sim $SIM_DONE)"

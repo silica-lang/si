@@ -17,6 +17,7 @@
 #
 # PASS: mono_bad = 0 and sampling continued across the seeded wrap.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/now_wrap_nrf52840.si"
@@ -57,6 +58,7 @@ PREV_HI=$(( PREV_NS >> 32 ))
 echo "== run on metal (Renode): 50 ms, seed the post-wrap window, 500 ms more =="
 RESC="$WORK/run.resc"
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -71,7 +73,7 @@ sysbus ReadDoubleWord $MONO
 sysbus ReadDoubleWord $SAMP
 quit
 RESC
-mapfile -t RAW < <(timeout 200 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 200 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 2 )) || { echo "FAIL: expected 2 reads, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1; }
 MONO_BAD=$(( RAW[0] )); SAMPLES=$(( RAW[1] ))
 echo "metal: mono_bad=$MONO_BAD samples=$SAMPLES"

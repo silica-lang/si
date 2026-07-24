@@ -13,6 +13,7 @@
 # Requires: cargo, LLVM (`llc`), arm-none-eabi-gcc/nm, Renode.  No mock needed.
 # (Neither poll nor await has a C-path Renode harness — this is the first.)
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 RENODE="${RENODE:-renode}"
@@ -37,6 +38,7 @@ run_done() {
   [[ -n "$addr" ]] || { echo "FAIL: no done symbol in $name.elf" >&2; exit 1; }
   local resc="$WORK/$name.resc"
   cat > "$resc" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -46,7 +48,7 @@ emulation RunFor "0.35"
 sysbus ReadDoubleWord $addr
 quit
 RESC
-  local out; out="$(timeout 150 "$RENODE" --console --disable-xwt --plain -e "include @$resc" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
+  local out; out="$(renode_run "$resc" 150 | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
   [[ -n "$out" ]] || { echo "FAIL: no readback for $name" >&2; exit 1; }
   echo $(( out ))
 }
