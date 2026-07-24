@@ -1,7 +1,7 @@
-# Audit 2026-07-04 C1: the Renode sim≡metal smoke gates, per backend — nightly
-# plus on-demand (they need the ARM toolchain + a Renode install, so they are
-# not in the per-push path).  Each harness script self-SKIPs if a tool is
-# missing; this job installs everything so a SKIP is a real failure signal.
+# DIAGNOSTIC VARIANT (branch claude/daily-ci-failures-wh35uz only): the nightly
+# runs have failed 19/19 times with an empty metal LED sequence; the harness
+# greps Renode's output and swallows its error text.  This trimmed workflow runs
+# the same Renode invocation raw so the actual error is visible in the log.
 name: renode-smoke
 
 on:
@@ -15,27 +15,11 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     env:
       RENODE_VERSION: '1.15.3'
     steps:
       - uses: actions/checkout@v4
-
-      - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-
-      - name: ARM toolchain + LLVM
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi llvm mono-complete
 
       - name: Renode (portable)
         run: |
@@ -43,13 +27,20 @@ jobs:
             | tar -xz -C "$HOME"
           echo "RENODE=$HOME/renode_${RENODE_VERSION}_portable/renode" >> "$GITHUB_ENV"
 
-      - name: Smoke gates — C backend
+      - name: SVD reachability from this runner
         run: |
-          ./harness/metal_vs_sim.sh
-          ./harness/bus_parity.sh
-          ./harness/typestate_runtime.sh
+          curl -sS -o /tmp/svd.gz -w 'HTTP %{http_code}, %{size_download} bytes\n' \
+            "https://dl.antmicro.com/projects/renode/svd/NRF52840.svd.gz" || true
 
-      - name: Smoke gates — LLVM backend
+      - name: Renode raw output (platform load + one register read)
         run: |
-          BUILD=llvm ./harness/metal_vs_sim.sh
-          BUILD=llvm ./harness/bus_parity.sh
+          cat > /tmp/dbg.resc <<'EOF'
+          mach create "dk"
+          machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
+          nvic Frequency 64000000
+          mach set "dk"
+          emulation RunFor "0.01"
+          sysbus ReadDoubleWord 0x50000504
+          quit
+          EOF
+          "$RENODE" --console --disable-xwt --plain -e "include @/tmp/dbg.resc" </dev/null 2>&1 | tr -d '\r' || true
