@@ -13,6 +13,7 @@
 # climbing to the same count a clean run reaches (the sim's oracle: every
 # tick eventually succeeds).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/bus_retry_nrf52840.si"
@@ -45,6 +46,7 @@ SAMPLES="$(addr "$ELF" samples)"
 RESC="$WORK/run.resc"
 cat > "$RESC" <<RESC
 i @$REPO/harness/MockBusController.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister twi0
@@ -60,7 +62,7 @@ emulation RunFor "0.793"
 sysbus ReadDoubleWord $SAMPLES
 quit
 RESC
-OUT="$(timeout 200 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
+OUT="$(renode_run "$RESC" 200 | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
 SAMPLESV=$(( OUT ))
 echo "metal: samples=$SAMPLESV after 1.1 s with one injected NAK  (expect ≥ 10: retry recovered)"
 

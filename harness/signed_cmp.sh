@@ -8,6 +8,7 @@
 # sim/LLVM unsigned).  The program counts the negative tick (exactly one) and
 # the non-negative ones; metal must match the sim: neg_seen = 1, pos_seen ≥ 3.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/signed_nrf52840.si"
@@ -39,6 +40,7 @@ NEG="$(addr "$ELF" neg_seen)"; POS="$(addr "$ELF" pos_seen)"
 
 RESC="$WORK/run.resc"
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -49,7 +51,7 @@ sysbus ReadDoubleWord $NEG
 sysbus ReadDoubleWord $POS
 quit
 RESC
-mapfile -t RAW < <(timeout 150 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 150 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 2 )) || { echo "FAIL: expected 2 reads, got ${#RAW[@]}"; exit 1; }
 NEGV=$(( RAW[0] )); POSV=$(( RAW[1] ))
 echo "metal: neg_seen=$NEGV pos_seen=$POSV  (sim: 1 / 3)"

@@ -11,6 +11,7 @@
 # button (env_b → cell `sb`) contends mid-transfer, waits, and is granted the bus
 # the instant the first transfer completes.  Both `sa` and `sb` reach 1.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/bus_contend_nrf52840.si}"
@@ -51,6 +52,7 @@ echo "== run on metal (Renode, mock bus @ 0x4000_3000, IRQ→NVIC#8) =="
 # which completes ~1010ms.  post (~1011ms): both done (sa=1, sb=1).
 cat > "$RESC" <<RESC
 i @$REPO/harness/MockBusController.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister twi0
@@ -70,7 +72,7 @@ sysbus ReadDoubleWord $SA
 sysbus ReadDoubleWord $SB
 quit
 RESC
-mapfile -t RAW < <("$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 4 )) || { echo "FAIL: expected 4 samples, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1; }
 SA_MID=$(( RAW[0] )); SB_MID=$(( RAW[1] )); SA_END=$(( RAW[2] )); SB_END=$(( RAW[3] ))
 echo "mid-window:  sa=$SA_MID sb=$SB_MID  (both pending: 0 0)"

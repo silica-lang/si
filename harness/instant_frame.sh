@@ -13,6 +13,7 @@
 #
 # Requires: cargo, arm-none-eabi-gcc/nm, Renode (and llc for BUILD=llvm).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/instant_across_yield_nrf52840.si"
@@ -45,6 +46,7 @@ OK_ADDR="$(addr "$ELF" ok)"
 echo "== run on metal (Renode, 6.0 s virtual — past the 2^32 ns wrap at ~4.3 s) =="
 RESC="$WORK/run.resc"
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -54,7 +56,7 @@ emulation RunFor "6.0"
 sysbus ReadDoubleWord $OK_ADDR
 quit
 RESC
-OK="$(timeout 300 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
+OK="$(renode_run "$RESC" 300 | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
 OK=$(( OK ))
 echo "metal: ok=$OK  (expect ≥ 10; a truncating frame temp freezes at ~8)"
 

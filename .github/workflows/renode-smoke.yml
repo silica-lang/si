@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      RENODE_VERSION: '1.15.3'
+      RENODE_VERSION: '1.16.0'   # <1.16 monitors don't resolve bare peripheral names (nvic, gpio0.sw0)
     steps:
       - uses: actions/checkout@v4
 

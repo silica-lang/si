@@ -15,6 +15,7 @@
 #
 # Requires: cargo, arm-none-eabi-gcc/nm, and a Renode binary (set $RENODE).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/deadline_nrf52840.si}"
@@ -59,6 +60,7 @@ run_missed() {
   fi
   cat > "$resc" <<RESC
 i @$REPO/harness/MockBusController.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister twi0
@@ -72,8 +74,7 @@ sysbus ReadDoubleWord $flag
 quit
 RESC
   local out
-  out="$("$RENODE" --console --disable-xwt --plain -e "include @$resc" 2>&1 \
-        | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
+  out="$(renode_run "$resc" | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
   echo $(( out ))
 }
 

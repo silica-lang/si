@@ -9,6 +9,7 @@
 #
 # PASS: id == 0x55 (the BMP180 chip ID) and hits keeps counting.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/chipid_real_twi_nrf52840.si"
@@ -40,6 +41,7 @@ ID="$(addr "$ELF" id)"; HITS="$(addr "$ELF" hits)"
 
 RESC="$WORK/run.resc"
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 machine LoadPlatformDescriptionFromString "bmp: Sensors.BMP180 @ twi0 0x77"
@@ -51,7 +53,7 @@ sysbus ReadDoubleWord $ID
 sysbus ReadDoubleWord $HITS
 quit
 RESC
-mapfile -t RAW < <(timeout 200 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 200 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 2 )) || { echo "FAIL: expected 2 reads, got ${#RAW[@]}"; exit 1; }
 IDV=$(( RAW[0] )); HITSV=$(( RAW[1] ))
 echo "metal: id=0x$(printf %02x $IDV) hits=$HITSV  (expect 0x55 / >=3)"

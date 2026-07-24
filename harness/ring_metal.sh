@@ -8,6 +8,7 @@
 #
 # Requires: cargo, LLVM (`llc`), arm-none-eabi-gcc/nm, Renode.  No mock needed.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/ring_nrf52840.si}"
@@ -41,6 +42,7 @@ LEN_A="$(addr len)"; SUM_A="$(addr sum)"; N_A="$(addr n)"
 
 echo "== run on metal (Renode, NVIC/TIMER pinned to 64MHz) =="
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -52,7 +54,7 @@ sysbus ReadDoubleWord $SUM_A
 sysbus ReadDoubleWord $N_A
 quit
 RESC
-mapfile -t RAW < <(timeout 150 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 150 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 3 )) || { echo "FAIL: expected 3 readbacks, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1; }
 M_LEN=$(( RAW[0] )); M_SUM=$(( RAW[1] )); M_N=$(( RAW[2] ))
 echo "metal: len=$M_LEN sum=$M_SUM n=$M_N"

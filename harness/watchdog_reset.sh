@@ -12,6 +12,7 @@
 # (@0x4000_3000).  Two runs: a wedged bus (huge latency → never completes) must
 # fire the watchdog; a healthy bus (completes each tick) must not.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/bus_watchdog_nrf52840.si}"
@@ -41,6 +42,7 @@ run_scenario() {
   cat > "$resc" <<RESC
 i @$REPO/harness/MockBusController.cs
 i @$REPO/harness/MockWatchdog.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister twi0
@@ -55,7 +57,7 @@ sysbus ReadDoubleWord 0x4001000C
 quit
 RESC
   local out
-  out="$("$RENODE" --console --disable-xwt --plain -e "include @$resc" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
+  out="$(renode_run "$resc" | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
   rm -f "$resc"
   echo $(( out ))
 }

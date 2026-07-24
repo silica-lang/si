@@ -10,6 +10,7 @@
 #
 # Requires: cargo, LLVM (`llc`), arm-none-eabi-gcc/nm, Renode.  No mock needed.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/uptime_nrf52840.si}"
@@ -49,6 +50,7 @@ STAMP_ADDR="$(arm-none-eabi-nm "$WORK/up.elf" | awk '$3=="stamp"{print "0x"$1}')
 echo "== run on metal (Renode, NVIC pinned to 64MHz) =="
 # Run to 350ms (ticks at 100/200/300ms); read the low word of the i64 stamp cell.
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -58,7 +60,7 @@ emulation RunFor "0.35"
 sysbus ReadDoubleWord $STAMP_ADDR
 quit
 RESC
-RAW="$(timeout 150 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
+RAW="$(renode_run "$RESC" 150 | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
 [[ -n "$RAW" ]] || { echo "FAIL: no readback from Renode"; exit 1; }
 METAL_STAMP=$(( RAW ))
 echo "metal stamp @350ms (ns): $METAL_STAMP  (expect ≈ $SIM_STAMP ± 3ms)"

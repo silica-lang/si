@@ -13,6 +13,7 @@
 # at 0x4000_5000 is backed by a plain RAM region in Renode (its MMIO is incidental
 # — the guard is on the device's state cell in RAM).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/typestate_runtime.si"
@@ -44,6 +45,7 @@ echo "== run on metal (Renode) — NOT armed, then armed (fresh boots) =="
 run_case() {  # $1 = extra monitor lines (button press), echoes ticks
   local extra="$1"
   cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 machine LoadPlatformDescriptionFromString "therm: Memory.MappedMemory @ sysbus 0x40005000 { size: 0x1000 }"
@@ -54,8 +56,7 @@ $extra
 sysbus ReadDoubleWord $TICKS
 quit
 RESC
-  "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 \
-    | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | head -1
+  renode_run "$RESC" | grep -E '^0x[0-9A-Fa-f]{8}' | head -1
 }
 
 NOT_ARMED=$(( $(run_case 'emulation RunFor "0.3500"') ))

@@ -9,6 +9,7 @@
 # 16 low at t=2.5s, mid-gap), (b) awaits still resolve across re-arms
 # (done >= 2 at the end) — power saved without breaking suspension.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/tickless_nrf52840.si"
@@ -39,6 +40,7 @@ INTENSET=0x4000A304   # TIMER2 INTENSET (reads back the enabled mask)
 
 RESC="$WORK/run.resc"
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -50,7 +52,7 @@ emulation RunFor "0.7"
 sysbus ReadDoubleWord $DONE
 quit
 RESC
-mapfile -t RAW < <(timeout 250 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 250 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 2 )) || { echo "FAIL: expected 2 reads, got ${#RAW[@]}"; exit 1; }
 INTEN=$(( RAW[0] )); DONEV=$(( RAW[1] ))
 echo "mid-gap INTENSET=0x$(printf %x $INTEN) (bit16 = COMPARE[0])  done=$DONEV"

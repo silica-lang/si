@@ -10,6 +10,7 @@
 # period matches real time; injects the button at the same virtual times as the
 # program's `sim` block (1200ms, 1800ms).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/blink_button_nrf52840.si}"
@@ -48,6 +49,7 @@ echo "== run on metal (Renode, SysTick pinned to 64MHz) =="
 # 1800/2000/2500ms).  The button's falling edge lands on Release, so each
 # injection is a Press shortly before the target and a Release at it.
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -79,8 +81,7 @@ quit
 RESC
 
 mapfile -t RAW < <(
-  "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 \
-    | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}'
+  renode_run "$RESC" | grep -E '^0x[0-9A-Fa-f]{8}'
 )
 METAL=()
 for v in "${RAW[@]}"; do

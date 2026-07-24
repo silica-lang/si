@@ -12,6 +12,7 @@
 # 0x4000_3000 (Renode does not model the abstract controller) and wires its
 # completion IRQ to NVIC IRQ 8 (= __BUS_IRQN).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/bus_interleave_nrf52840.si}"
@@ -67,6 +68,7 @@ echo "== run on metal (Renode, mock bus controller @ 0x4000_3000, IRQ→NVIC#8) 
 #    expect hits=1, samples=1.
 cat > "$RESC" <<RESC
 i @$REPO/harness/MockBusController.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister twi0
@@ -88,8 +90,7 @@ quit
 RESC
 
 mapfile -t RAW < <(
-  "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 \
-    | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}'
+  renode_run "$RESC" | grep -E '^0x[0-9A-Fa-f]{8}'
 )
 if [[ ${#RAW[@]} -ne 4 ]]; then
   echo "FAIL: expected 4 memory samples from Renode, got ${#RAW[@]}: ${RAW[*]:-<none>}"

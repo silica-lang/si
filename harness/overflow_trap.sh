@@ -14,6 +14,7 @@
 # Requires: cargo, arm-none-eabi-gcc/nm, and a Renode binary (set $RENODE or have
 # `renode` on PATH).  The program declares no peripherals, so nothing is mocked.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="${1:-$REPO/examples/overflow_nrf52840.si}"
@@ -58,6 +59,7 @@ run_ticks() {
     exit 1
   fi
   cat > "$resc" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -68,8 +70,7 @@ sysbus ReadDoubleWord $ticks_addr
 quit
 RESC
   local out
-  out="$("$RENODE" --console --disable-xwt --plain -e "include @$resc" 2>&1 \
-        | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
+  out="$(renode_run "$resc" | grep -E '^0x[0-9A-Fa-f]{8}' | tail -1)"
   echo $(( out ))
 }
 

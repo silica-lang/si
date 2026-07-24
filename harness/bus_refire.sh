@@ -12,6 +12,7 @@
 # Requires: cargo, arm-none-eabi-gcc/nm, Renode. Loads harness/MockBusController.cs
 # @ 0x4000_3000, IRQ→NVIC#8.  Uses examples/fault_match.si (every 1000ms bus read).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/fault_match.si"
@@ -42,6 +43,7 @@ echo "== run on metal (3 ok fires in ONE boot; expect reads == 3) =="
 # each time.  Run to 3.5s and read the success counter back.
 cat > "$RESC" <<RESC
 i @$REPO/harness/MockBusController.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister twi0
@@ -56,8 +58,7 @@ quit
 RESC
 
 mapfile -t RAW < <(
-  "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 \
-    | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}'
+  renode_run "$RESC" | grep -E '^0x[0-9A-Fa-f]{8}'
 )
 if [[ ${#RAW[@]} -ne 1 ]]; then
   echo "FAIL: expected 1 memory sample from Renode, got ${#RAW[@]}: ${RAW[*]:-<none>}"; exit 1

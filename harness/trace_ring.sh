@@ -11,6 +11,7 @@
 # and the count matches the fire count implied by the timers (~2 per tick +
 # button injections are not modelled here — timer fires only).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/blink_button_nrf52840.si"
@@ -41,6 +42,7 @@ IDX="$(arm-none-eabi-nm "$ELF" | awk '$3=="__trace_idx"{print "0x"$1}')"
 
 RESC="$WORK/run.resc"
 {
+  echo 'using sysbus'
   echo 'mach create "dk"'
   echo 'machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl'
   echo 'nvic Frequency 64000000'
@@ -53,7 +55,7 @@ RESC="$WORK/run.resc"
   done
   echo quit
 } > "$RESC"
-mapfile -t RAW < <(timeout 200 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 200 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 97 )) || { echo "FAIL: expected 97 reads, got ${#RAW[@]}"; exit 1; }
 
 IDXV=$(( RAW[0] ))

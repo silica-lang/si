@@ -17,6 +17,7 @@
 # The board's wdt is Renode-mocked (harness/MockWatchdog.cs), as in
 # watchdog_reset.sh.  Requires cargo, arm-none-eabi-gcc/nm, Renode (llc for llvm).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/safe_policy_nrf52840.si"
@@ -58,6 +59,7 @@ run_and_read() { # $1 = elf → echoes "wdt_fired ticks prev_kind latch_magic la
   local resc="$WORK/run.resc"
   cat > "$resc" <<RESC
 i @$REPO/harness/MockWatchdog.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister wdt
@@ -73,7 +75,7 @@ sysbus ReadDoubleWord $lm
 sysbus ReadDoubleWord $lk
 quit
 RESC
-  mapfile -t RAW < <(timeout 200 "$RENODE" --console --disable-xwt --plain -e "include @$resc" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+  mapfile -t RAW < <(renode_run "$resc" 200 | grep -E '^0x[0-9A-Fa-f]{8}')
   (( ${#RAW[@]} == 5 )) || { echo "FAIL: expected 5 reads, got ${#RAW[@]}: ${RAW[*]:-<none>}" >&2; exit 1; }
   echo "$(( RAW[0] )) $(( RAW[1] )) $(( RAW[2] )) $(( RAW[3] )) $(( RAW[4] ))"
 }

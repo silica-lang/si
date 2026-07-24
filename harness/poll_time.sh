@@ -10,6 +10,7 @@
 # heartbeat stalled (~10 ticks); with µs budgets the heartbeat keeps ≥ 60% of
 # its 150 ticks over 1.5 s and every fire completes (fires ≥ 12).
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/poll_time_nrf52840.si"
@@ -41,6 +42,7 @@ TICKS="$(addr "$ELF" ticks)"; FIRES="$(addr "$ELF" fires)"
 
 RESC="$WORK/run.resc"
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 nvic Frequency 64000000
@@ -51,7 +53,7 @@ sysbus ReadDoubleWord $TICKS
 sysbus ReadDoubleWord $FIRES
 quit
 RESC
-mapfile -t RAW < <(timeout 250 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 250 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 2 )) || { echo "FAIL: expected 2 reads, got ${#RAW[@]}"; exit 1; }
 TICKSV=$(( RAW[0] )); FIRESV=$(( RAW[1] ))
 echo "metal: ticks=$TICKSV/150 fires=$FIRESV/15 after 1.5 s of 30 ms polls"

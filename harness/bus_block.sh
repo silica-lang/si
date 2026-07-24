@@ -10,6 +10,7 @@
 # buffer.  PASS: sum = 1071 (= Σ 0xB0..0xB5, matching the sim exactly) and
 # samples keeps counting.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/bus_block_nrf52840.si"
@@ -42,6 +43,7 @@ SUM="$(addr "$ELF" sum)"; SAMPLES="$(addr "$ELF" samples)"
 RESC="$WORK/run.resc"
 cat > "$RESC" <<RESC
 i @$REPO/harness/MockBusController.cs
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus Unregister twi0
@@ -54,7 +56,7 @@ sysbus ReadDoubleWord $SUM
 sysbus ReadDoubleWord $SAMPLES
 quit
 RESC
-mapfile -t RAW < <(timeout 200 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}')
+mapfile -t RAW < <(renode_run "$RESC" 200 | grep -E '^0x[0-9A-Fa-f]{8}')
 (( ${#RAW[@]} == 2 )) || { echo "FAIL: expected 2 reads, got ${#RAW[@]}"; exit 1; }
 SUMV=$(( RAW[0] )); SAMPLESV=$(( RAW[1] ))
 echo "metal: sum=$SUMV samples=$SAMPLESV  (sim: 1071 / 4)"

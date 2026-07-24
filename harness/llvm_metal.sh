@@ -10,6 +10,7 @@
 # Requires: cargo, LLVM (`llc`), arm-none-eabi-gcc/nm, and Renode.
 # Uses examples/boot_nrf52840.si: `on sys.start { value = 42 }`.
 set -euo pipefail
+. "$(dirname "$0")/renode_lib.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EX="$REPO/examples/boot_nrf52840.si"
@@ -51,6 +52,7 @@ echo "PASS: linked ELF; value @ $VAL."
 
 echo "== boot on Renode, read the cell back (expect 42) =="
 cat > "$RESC" <<RESC
+using sysbus
 mach create "dk"
 machine LoadPlatformDescription @platforms/boards/nrf52840dk_nrf52840.repl
 sysbus LoadELF @$WORK/boot.elf
@@ -59,7 +61,7 @@ emulation RunFor "0.0100"
 sysbus ReadDoubleWord $VAL
 quit
 RESC
-GOT="$(timeout 120 "$RENODE" --console --disable-xwt --plain -e "include @$RESC" 2>&1 | tr -d '\r' | grep -E '^0x[0-9A-Fa-f]{8}' | head -1)"
+GOT="$(renode_run "$RESC" 120 | grep -E '^0x[0-9A-Fa-f]{8}' | head -1)"
 echo "metal: value = $GOT"
 
 echo "== compare =="
